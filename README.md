@@ -154,3 +154,7 @@ Contributions are welcome! Please feel free to fork the repository, make changes
 ## License
 
 This project is licensed under the ___ License - see the `LICENSE.md` file for details (to be created).
+
+Additional very useful materials:
+ - https://www.freecodecamp.org/news/clustering-the-top-1-asset-analysis-in-r-6c529b382b42
+ - https://www.visualcapitalist.com/chart-assets-make-wealth/
