@@ -7,6 +7,8 @@ percentile groups: the top 0.1%, the 99th–99.9th, the 90th–99th, the 50th–
 and the bottom 50%. The same charts are also available by **income, age,
 generation, education and race/ethnicity** (see [Other breakdowns](#other-breakdowns)).
 
+**Results page:** <https://www.lorenzovarese.com/wealth-distribution/>
+
 The data comes from the Federal Reserve Board's **Distributional Financial Accounts
 (DFA)**. The DFA spreads the aggregate household balance sheet from the Financial
 Accounts of the United States (release **Z.1**) across the wealth distribution,
@@ -246,7 +248,8 @@ python -m http.server -d site 8000   # then open http://localhost:8000
 
 Every push to the `static-website` branch runs `.github/workflows/deploy-site.yml`.
 That workflow checks that every file the page references exists, then uploads
-`site/` over FTPS to `/htdocs/wealth-distribution/` on Tophost. It needs an
+`site/` over FTPS with `lftp mirror` to `/htdocs/wealth-distribution/` on Tophost.
+The mirror deletes only files inside that folder that are gone from `site/`. It needs an
 `FTP_PASSWORD` secret in this repository. Until that secret exists the workflow
 skips the upload, and run by hand on any other branch it is a dry run.
 
