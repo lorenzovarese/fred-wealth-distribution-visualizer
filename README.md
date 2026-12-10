@@ -1,160 +1,150 @@
 # FRED Household Wealth Distribution Visualizer
 
-## Overview
+[![tests](https://github.com/lorenzovarese/fred-wealth-distribution-visualizer/actions/workflows/tests.yml/badge.svg)](https://github.com/lorenzovarese/fred-wealth-distribution-visualizer/actions/workflows/tests.yml)
 
-This Python tool processes data from the Federal Reserve Economic Data (FRED) on the distribution of household wealth in the U.S. It generates stacked bar charts to visualize how different asset and liability categories are distributed across various household net worth percentiles. This helps in understanding wealth concentration and portfolio composition across the wealth spectrum.
+Charts showing how U.S. household assets and liabilities are split across wealth
+percentile groups: the top 0.1%, the 99th–99.9th, the 90th–99th, the 50th–90th
+and the bottom 50%.
 
-The primary data source is the FRED table "Distribution of Household Wealth in the United States since 1989" (Release Table H.8 - Assets and Liabilities of Commercial Banks in the United States). Specifically, it uses the "Percent of group total" data.
+The data comes from the Federal Reserve Board's **Distributional Financial Accounts
+(DFA)**. The DFA spreads the aggregate household balance sheet from the Financial
+Accounts of the United States (release **Z.1**) across the wealth distribution,
+using the Survey of Consumer Finances. FRED republishes the same numbers as
+[*Distribution of Household Wealth in the U.S. since 1989*](https://fred.stlouisfed.org/release/tables?rid=453&eid=813804#snid=813916).
 
-**Link to data:** [FRED Distribution of Household Wealth](https://fred.stlouisfed.org/release/tables?rid=453&eid=813804#snid=813916)
+## Screenshots
+
+**Every category for the latest quarter** (`Overview_All_Categories.png`)
+
+![Share of each asset and liability category held by each wealth group](docs/screenshots/Overview_All_Categories.png)
+
+**Share of net worth since 1989** (`--timeseries "Net worth"`)
+
+![Share of U.S. net worth by wealth group over time](docs/screenshots/Timeseries_Net_worth.png)
+
+**Share of stocks and mutual funds since 1989** (`--timeseries "Corporate equities and mutual fund shares"`)
+
+![Share of corporate equities and mutual fund shares by wealth group over time](docs/screenshots/Timeseries_Corporate_equities_and_mutual_fund_shares.png)
+
+**One chart per category**
+
+![Share of corporate equities and mutual fund shares held by each wealth group](docs/screenshots/Share_of_Corporate_equities_and_mutual_fund_shares_Distribution.png)
+
+> The screenshots use the DFA release published in December 2026, whose latest
+> quarter is Q2 2026. To regenerate them, run
+> `python -m wealthviz --fetch --timeseries "Net worth" "Corporate equities and mutual fund shares" --output_dir docs/screenshots`.
 
 ## Features
 
-*   Parses text data copied from the FRED website tables.
-*   Generates a series of stacked bar charts, one for each major asset/liability category (e.g., "Share of Total Assets," "Share of Real Estate," "Share of Financial Assets").
-*   Each stacked bar chart visualizes the percentage share of a specific asset/liability type held by distinct, non-overlapping wealth percentiles:
-    *   Top 0.1% (99.9th to 100th Wealth Percentiles)
-    *   99th to 99.9th Wealth Percentiles
-    *   90th to 99th Wealth Percentiles
-    *   50th to 90th Wealth Percentiles
-    *   Bottom 50% (1st to 50th Wealth Percentiles)
-*   Outputs charts as image files (e.g., PNG).
-*   Configurable data input and chart output locations.
-
-## Prerequisites
-
-*   Python 3.8+
-*   Libraries:
-    *   `pandas` (for data manipulation)
-    *   `matplotlib` (for plotting)
-    *   `seaborn` (for enhanced plot aesthetics, optional)
+* **`--fetch`**: downloads the latest DFA zip straight from the Federal Reserve. It
+  needs no API key and caches the file in `~/.cache/wealthviz/`. It covers every
+  quarter since 1989 Q3.
+* **`--data_file`**: parses tables copied by hand from the FRED web page, so the
+  original copy-and-paste workflow still works.
+* Writes one 100% stacked bar per asset or liability category, plus an overview
+  with all categories in one chart.
+* Optional stacked-area charts showing how the shares change over time (with `--fetch`).
+* Uses only the five groups that don't overlap. The "Top 1%" aggregate is skipped
+  because it equals Top 0.1% + 99th–99.9th.
+* Uses a colorblind-safe palette and prints values directly on the segments.
 
 ## Installation
 
-1.  **Clone the repository:**
-    ```bash
-    git clone https://github.com/your-username/fred-wealth-visualizer.git
-    cd fred-wealth-visualizer
-    ```
+Requires Python 3.10 or newer.
 
-2.  **Create a virtual environment (recommended):**
-    ```bash
-    python -m venv venv
-    source venv/bin/activate  # On Windows: venv\Scripts\activate
-    ```
-
-3.  **Install dependencies:**
-    ```bash
-    pip install -r requirements.txt
-    ```
-    (You will need to create a `requirements.txt` file listing pandas, matplotlib, etc.)
-
-## Data Preparation
-
-1.  Navigate to the FRED data link: [FRED Distribution of Household Wealth](https://fred.stlouisfed.org/release/tables?rid=453&eid=813804#snid=813916)
-2.  The data is presented in several tables (e.g., "Share of Total Assets", "Share of Nonfinancial Assets", etc.).
-3.  For this tool, you need to copy the relevant sections (the main category title, the sub-categories describing wealth percentiles, the date, and the percentage values) into a single plain text file.
-    *   Ensure the structure within the text file is consistent with the example provided in the initial request.
-    *   Save this file (e.g., `data/fred_wealth_data_q4_2024.txt`).
-    *   **Note:** The parser will be designed based on the specific format of the data you've provided. Changes in FRED's website formatting might require parser adjustments.
-
-**Example Data Snippet (expected format in the input file):**
-
-```
-Share of Total Assets 				
-	
-Held by the Top 0.1% (99.9th to 100th Wealth Percentiles) 	Q4 2024 	12.4 	12.4 	12.1
-	
-Held by the 99th to 99.9th Wealth Percentiles 	Q4 2024 	15.6 	15.5 	15.3
-	
-Held by the Top 1% (99th to 100th Wealth Percentiles) 	Q4 2024 	28.00000 	27.90000 	27.40000
-	
-Held by the 90th to 99th Wealth Percentiles 	Q4 2024 	34.6 	34.7 	34.6
-	
-Held by the 50th to 90th Wealth Percentiles 	Q4 2024 	31.8 	31.8 	32.2
-	
-Held by the Bottom 50% (1st to 50th Wealth Percentiles) 	Q4 2024 	5.6 	5.5 	5.8
-	
-Share of Nonfinancial Assets 				
-	
-Held by the Top 0.1% (99.9th to 100th Wealth Percentiles) 	Q4 2024 	4.5 	4.5 	4.6
-... (and so on for other categories)
+```bash
+git clone https://github.com/lorenzovarese/fred-wealth-distribution-visualizer.git
+cd fred-wealth-distribution-visualizer
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"            # or: pip install -r requirements.txt
 ```
 
 ## Usage
 
-Run the main script from the command line, providing the path to your prepared data file and an optional output directory for the charts.
+### Option A: download from the Federal Reserve (recommended)
 
 ```bash
-python main_script.py --data_file path/to/your/fred_data.txt --output_dir path/to/output_charts/
+python -m wealthviz --fetch                                  # latest quarter
+python -m wealthviz --fetch --quarter 2007:Q4                # a specific quarter
+python -m wealthviz --fetch --timeseries                     # + net worth over time
+python -m wealthviz --fetch --timeseries "Net worth" "Real estate" --output_dir out/
 ```
 
-**Arguments:**
+The categories available for `--timeseries` are: `Net worth`, `Assets`, `Real estate`,
+`Consumer durables`, `Corporate equities and mutual fund shares`,
+`DB pension entitlements`, `DC pension entitlements`, `Unincorporated businesses`,
+`Other assets`, `Liabilities`, `Home mortgages`, `Consumer credit`, `Other liabilities`.
 
-*   `--data_file`: (Required) Path to the input text file containing the FRED data.
-*   `--output_dir`: (Optional) Directory where generated charts will be saved. Defaults to `./charts/`.
-*   `--date_column_index`: (Optional) Index of the data column to use (0 for latest, 1 for previous, 2 for year-ago). Defaults to 0 (latest value).
+Add `--refresh` to ignore the cached download and fetch a new release.
 
-**Example:**
+### Option B: text copied from FRED
+
+1. Open the [FRED table](https://fred.stlouisfed.org/release/tables?rid=453&eid=813804#snid=813916)
+   and choose the *Percent of group total* view.
+2. Copy the tables you want and paste them into a plain text file. Each table is a
+   `Share of …` header followed by its `Held by the …` rows.
+3. Run:
 
 ```bash
-python main_script.py --data_file data/fred_wealth_data_q4_2024.txt --output_dir visual_outputs/
+python -m wealthviz --data_file data/example_fred_paste.txt --output_dir charts/
 ```
 
-This will:
-1.  Read and parse `data/fred_wealth_data_q4_2024.txt`.
-2.  For each major asset/liability category found (e.g., "Share of Total Assets", "Share of Real Estate"), it will generate a stacked bar chart.
-3.  Each chart will show the distribution of that category across the defined wealth percentiles.
-4.  The generated PNG chart files will be saved in the `visual_outputs/` directory.
+`--date_column_index` picks the value column: `0` latest (the default), `1`
+previous quarter, `2` year ago.
 
-## How it Works (Conceptual)
+The expected format is in [`data/example_fred_paste.txt`](data/example_fred_paste.txt):
 
-1.  **Data Parsing:** The script reads the raw text data file. It uses regular expressions or string manipulation to identify:
-    *   Major asset/liability categories (e.g., "Share of Total Assets").
-    *   Sub-categories defining the wealth percentiles (e.g., "Held by the Top 0.1%...").
-    *   The corresponding percentage values (typically the most recent quarter's data).
-    *   It specifically targets non-overlapping percentile groups for the stacks. Redundant groups like "Top 1%" are ignored if "Top 0.1%" and "99th to 99.9th" are present, as the latter provide the necessary components.
-2.  **Data Structuring:** The parsed data is organized, likely into a Pandas DataFrame or a dictionary structure, mapping each major asset category to its distribution across wealth percentiles.
-3.  **Chart Generation:** For each major asset/liability category:
-    *   A stacked bar chart is created using Matplotlib.
-    *   The bar represents 100% of the specific asset/liability type.
-    *   The segments (stacks) of the bar represent the share held by each wealth percentile (e.g., Bottom 50%, 50-90th, etc.).
-    *   Each chart is titled appropriately (e.g., "Distribution of Total Assets by Wealth Percentile") and includes a legend.
-4.  **Output:** Charts are saved as image files to the specified output directory.
+```
+Share of Total Assets
+Held by the Top 0.1% (99.9th to 100th Wealth Percentiles) 	Q4 2024 	12.4 	12.4 	12.1
+Held by the 99th to 99.9th Wealth Percentiles 	Q4 2024 	15.6 	15.5 	15.3
+Held by the Top 1% (99th to 100th Wealth Percentiles) 	Q4 2024 	28.00000 	27.90000 	27.40000
+Held by the 90th to 99th Wealth Percentiles 	Q4 2024 	34.6 	34.7 	34.6
+Held by the 50th to 90th Wealth Percentiles 	Q4 2024 	31.8 	31.8 	32.2
+Held by the Bottom 50% (1st to 50th Wealth Percentiles) 	Q4 2024 	5.6 	5.5 	5.8
+```
 
-## Output
+If a category is missing a group, or a row is in a format the parser doesn't
+recognize, it stops with an error that quotes the line.
 
-The tool will generate multiple `.png` files, one for each primary asset/liability category found in the input data. For example:
+### Output
 
-*   `Share_of_Total_Assets_Distribution.png`
-*   `Share_of_Real_Estate_Distribution.png`
-*   `Share_of_Financial_Assets_Distribution.png`
-*   etc.
+All PNGs go to `--output_dir` (default `./charts/`):
 
-Each chart will be a stacked bar, clearly showing the proportion of that asset category held by the different wealth groups.
+* `Overview_All_Categories.png`
+* `Share_of_<Category>_Distribution.png`, one per category
+* `Timeseries_<Category>.png`, only with `--timeseries`
 
-## Future Enhancements / To-Do
+## Project layout
 
-*   **FRED API Integration:** Directly fetch data from FRED using its API to avoid manual copy-pasting and improve robustness to website layout changes.
-*   **Web Scraping:** As a fallback if certain tables are not easily accessible via API.
-*   **Time Series Analysis:** Allow processing and visualizing data from multiple time periods to show trends.
-*   **Alternative Chart Types:**
-    *   Grouped bar charts for comparing absolute values (if available) or specific percentiles across asset types.
-    *   Line charts for time-series trends.
-*   **Interactive Charts:** Use libraries like Plotly or Bokeh for interactive visualizations.
-*   **GUI:** Develop a simple graphical user interface (e.g., using Tkinter, PyQt, or a web framework like Flask/Dash).
-*   **Advanced Data Transformation:** Explore options to derive asset composition *within* each wealth group (e.g., "For the Top 0.1%, what percentage of *their* total assets is Real Estate?"). This would require additional data (absolute dollar values for each asset class per wealth group) or complex assumptions.
-*   **Error Handling:** More robust error handling for data parsing and file operations.
-*   **Configuration File:** Allow more detailed configuration via a YAML or JSON file.
+```
+wealthviz/
+  parser.py     # FRED copy-and-paste text -> DataFrame (categories x groups)
+  dfa.py        # download / read the Federal Reserve DFA zip
+  plotting.py   # matplotlib charts
+  cli.py        # argument parsing (python -m wealthviz)
+tests/          # pytest suite (no network needed)
+data/           # example input
+docs/screenshots/
+```
 
-## Contributing
+Run the tests with `pytest`.
 
-Contributions are welcome! Please feel free to fork the repository, make changes, and submit a pull request. For major changes, please open an issue first to discuss what you would like to change.
+## Ideas for later
+
+* Composition *within* each group, for example the share of the top 0.1%'s assets
+  that is real estate. It can be computed from `dfa-networth-levels.csv`, which is
+  already in the downloaded zip.
+* The other DFA breakdowns in the same zip: income, age, generation, education and race.
+* Interactive charts (Plotly) or a small web front end.
+
+## Further reading
+
+* [Federal Reserve, Distributional Financial Accounts](https://www.federalreserve.gov/releases/z1/dataviz/dfa/)
+* [Clustering the top 1%: asset analysis in R](https://www.freecodecamp.org/news/clustering-the-top-1-asset-analysis-in-r-6c529b382b42)
+* [Visual Capitalist: the assets that make up people's wealth](https://www.visualcapitalist.com/chart-assets-make-wealth/)
 
 ## License
 
-This project is licensed under the ___ License - see the `LICENSE.md` file for details (to be created).
-
-Additional very useful materials:
- - https://www.freecodecamp.org/news/clustering-the-top-1-asset-analysis-in-r-6c529b382b42
- - https://www.visualcapitalist.com/chart-assets-make-wealth/
+No license has been chosen yet. Until one is added, all rights are reserved.
