@@ -18,7 +18,23 @@ from .groups import GROUPS
 DFA_ZIP_URL = "https://www.federalreserve.gov/releases/z1/dataviz/download/zips/dfa.zip"
 SHARES_CSV = "dfa-networth-shares.csv"
 LEVELS_CSV = "dfa-networth-levels.csv"
+LEVELS_DETAIL_CSV = "dfa-networth-levels-detail.csv"
+CPI_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCSL"
+DEFAULT_CPI_CACHE = Path.home() / ".cache" / "wealthviz" / "cpi.csv"
 DEFAULT_CACHE = Path.home() / ".cache" / "wealthviz" / "dfa.zip"
+
+
+def _download(url: str, timeout: float) -> bytes:
+    request = urllib.request.Request(url, headers={"User-Agent": "wealthviz"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read()
+
+
+def _write_atomic(path: Path, payload: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(payload)
+    tmp.replace(path)
 
 
 def download_dfa(cache: Path = DEFAULT_CACHE, refresh: bool = False, timeout: float = 60) -> Path:
@@ -26,14 +42,9 @@ def download_dfa(cache: Path = DEFAULT_CACHE, refresh: bool = False, timeout: fl
     cache = Path(cache)
     if cache.exists() and not refresh:
         return cache
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    request = urllib.request.Request(DFA_ZIP_URL, headers={"User-Agent": "wealthviz"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        payload = response.read()
+    payload = _download(DFA_ZIP_URL, timeout)
     zipfile.ZipFile(io.BytesIO(payload)).testzip()  # fail early on a broken download
-    tmp = cache.with_suffix(".tmp")
-    tmp.write_bytes(payload)
-    tmp.replace(cache)
+    _write_atomic(cache, payload)
     return cache
 
 
@@ -75,6 +86,72 @@ def read_dfa_shares(source: str | Path) -> pd.DataFrame:
 def read_dfa_levels(source: str | Path) -> pd.DataFrame:
     """Read the net-worth-percentile levels table (millions of U.S. dollars)."""
     return _read_table(source, LEVELS_CSV)
+
+
+def read_dfa_levels_detail(source: str | Path) -> pd.DataFrame:
+    """Read the detailed levels table, which also carries ``Household count``."""
+    return _read_table(source, LEVELS_DETAIL_CSV)
+
+
+def _quarter_index(dates: pd.Index) -> pd.DatetimeIndex:
+    return pd.PeriodIndex(pd.Index(dates).str.replace(":", ""), freq="Q").to_timestamp()
+
+
+def net_worth_per_household(detail: pd.DataFrame) -> pd.DataFrame:
+    """Average net worth per household (U.S. dollars, nominal) for each group and quarter.
+
+    Indexed by quarter start date, one column per group in :data:`GROUPS`.
+    Note: these are *group averages*; households move in and out of a group over time.
+    """
+    df = detail.assign(nwph=detail["Net worth"] * 1e6 / detail["Household count"])
+    wide = df.pivot(index="Date", columns="Category", values="nwph")[GROUPS]
+    wide.index = _quarter_index(wide.index)
+    wide.columns.name = None
+    return wide.sort_index()
+
+
+def read_cpi(source: str | Path) -> pd.Series:
+    """Read a FRED CPIAUCSL CSV and return the quarterly average, indexed by quarter start.
+
+    Quarters with fewer than two monthly observations are dropped (FRED has gaps, e.g.
+    no October 2025 reading, so requiring all three would lose whole quarters).
+    """
+    cpi = pd.read_csv(source, parse_dates=["observation_date"], index_col="observation_date")
+    monthly = pd.to_numeric(cpi.iloc[:, 0], errors="coerce").dropna()
+    grouped = monthly.groupby(monthly.index.to_period("Q"))
+    quarterly = grouped.mean()[grouped.count() >= 2]
+    quarterly.index = quarterly.index.to_timestamp()
+    quarterly.name = "CPI"
+    return quarterly
+
+
+def load_cpi(cache: Path = DEFAULT_CPI_CACHE, refresh: bool = False, timeout: float = 60) -> pd.Series:
+    """Download (or reuse) CPI-U from FRED (no API key) and return quarterly averages."""
+    cache = Path(cache)
+    if refresh or not cache.exists():
+        _write_atomic(cache, _download(CPI_URL, timeout))
+    return read_cpi(cache)
+
+
+def deflate(nominal: pd.DataFrame, cpi: pd.Series) -> pd.DataFrame:
+    """Convert nominal dollars to dollars of the last quarter in ``nominal``."""
+    missing = nominal.index.difference(cpi.index)
+    if len(missing):
+        raise ValueError(f"CPI missing for {len(missing)} quarter(s), e.g. {missing[0]:%Y-%m}")
+    factors = cpi.loc[nominal.index]
+    return nominal.mul(factors.iloc[-1] / factors, axis=0)
+
+
+def annualized_growth(real: pd.DataFrame) -> pd.Series:
+    """Compound annual growth rate (%) from the first to the last quarter."""
+    years = (real.index[-1] - real.index[0]).days / 365.25
+    return ((real.iloc[-1] / real.iloc[0]) ** (1 / years) - 1) * 100
+
+
+def average_share(levels: pd.DataFrame, item: str) -> pd.Series:
+    """Average over all quarters of ``item`` as a percent of each group's assets."""
+    ratio = levels[item] / levels["Assets"] * 100
+    return ratio.groupby(levels["Category"]).mean()[GROUPS]
 
 
 def composition_for_quarter(
@@ -138,3 +215,8 @@ def load_dfa_shares(
 def load_dfa_levels(cache: Path = DEFAULT_CACHE, refresh: bool = False) -> pd.DataFrame:
     """Download (or reuse) the DFA zip and return the levels table."""
     return read_dfa_levels(download_dfa(cache, refresh=refresh))
+
+
+def load_dfa_levels_detail(cache: Path = DEFAULT_CACHE, refresh: bool = False) -> pd.DataFrame:
+    """Download (or reuse) the DFA zip and return the detailed levels table."""
+    return read_dfa_levels_detail(download_dfa(cache, refresh=refresh))

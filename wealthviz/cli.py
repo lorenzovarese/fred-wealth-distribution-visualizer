@@ -29,9 +29,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--timeseries", nargs="*", metavar="CATEGORY", default=None,
                    help="With --fetch: also plot shares over time (default category: 'Net worth').")
     p.add_argument("--no-composition", dest="composition", action="store_false",
-                   help="With --fetch: skip the composition-within-group chart.")
+                   help="With --fetch: skip the composition-within-group charts.")
+    p.add_argument("--no-growth", dest="growth", action="store_false",
+                   help="With --fetch: skip the real-growth charts (these also download CPI from FRED).")
     p.add_argument("--refresh", action="store_true", help="With --fetch: ignore the cached download.")
     return p
+
+
+STOCKS = "Corporate equities and mutual fund shares"
+
+
+def _growth_data():
+    """Real net worth per household, average stock share and annual real growth."""
+    real = dfa.deflate(dfa.net_worth_per_household(dfa.load_dfa_levels_detail()), dfa.load_cpi())
+    share = dfa.average_share(dfa.load_dfa_levels(), STOCKS)
+    first, last = real.index[0], real.index[-1]
+    period_label = f"{first.year}–{last.year}"
+    return real, share, dfa.annualized_growth(real), period_label
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -40,12 +54,14 @@ def main(argv: list[str] | None = None) -> int:
         print("error: --quarter, --timeseries and --refresh require --fetch", file=sys.stderr)
         return 2
 
-    history = composition = None
+    history = composition = growth = None
     try:
         if args.fetch:
             shares, period, history = dfa.load_dfa_shares(args.quarter, refresh=args.refresh)
             if args.composition:
                 composition = dfa.composition_for_quarter(dfa.load_dfa_levels(), args.quarter)
+            if args.growth:
+                growth = _growth_data()
         else:
             shares, period = parse_fred_file(args.data_file, column=args.date_column_index)
     except (ParseError, ValueError, OSError) as exc:
@@ -57,6 +73,12 @@ def main(argv: list[str] | None = None) -> int:
     written += [plotting.plot_category(shares, c, period, args.output_dir) for c in shares.index]
     if composition is not None:
         written.append(plotting.plot_composition(*composition, args.output_dir))
+        written.append(plotting.plot_allocation_dots(composition[0], composition[2], args.output_dir))
+    if growth is not None:
+        real, share, rate, period_label = growth
+        written.append(plotting.plot_growth_index(real, args.output_dir))
+        written.append(plotting.plot_growth_vs_allocation(
+            share, rate, "stocks & mutual funds", period_label, args.output_dir))
     if history is not None and args.timeseries is not None:
         for category in args.timeseries or ["Net worth"]:
             try:

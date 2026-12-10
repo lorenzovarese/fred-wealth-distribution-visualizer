@@ -218,3 +218,135 @@ def plot_composition(composition: pd.DataFrame, debt_ratio: pd.Series, period: s
     fig.savefig(path, dpi=150)
     plt.close(fig)
     return path
+
+
+def _clean_axes(ax, grid_axis: str = "x") -> None:
+    ax.grid(axis=grid_axis, color=GRID, linewidth=0.8)
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+
+
+def _group_legend(fig, ax, y: float) -> None:
+    handles, labels = ax.get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", ncol=len(labels), frameon=False,
+               bbox_to_anchor=(0.5, y), handlelength=1.0, columnspacing=1.4,
+               labelcolor=TEXT, title="Net worth percentile group", title_fontsize=9)
+
+
+def plot_allocation_dots(composition: pd.DataFrame, period: str, out_dir: Path) -> Path:
+    """Dot plot: one row per asset type, one dot per group on a shared % axis."""
+    items = list(composition.columns)
+    fig, ax = plt.subplots(figsize=(10, 0.55 * len(items) + 2.1))
+    y = list(range(len(items)))
+    for yi, item in enumerate(items):
+        lo, hi = composition[item].min(), composition[item].max()
+        ax.plot([lo, hi], [yi, yi], color="#cccccc", linewidth=2, zorder=1, solid_capstyle="round")
+    for group in composition.index:
+        ax.scatter(composition.loc[group], y, s=90, color=GROUP_COLORS[group],
+                   edgecolor=SURFACE, linewidth=1.5, zorder=3, label=GROUP_LABELS[group])
+    # Label only the two ends of each range, in text colour.
+    for yi, item in enumerate(items):
+        col = composition[item]
+        ax.text(col.max() + 1.2, yi, f"{col.max():.0f}%", va="center", ha="left",
+                fontsize=8, color=TEXT_MUTED)
+        if col.min() >= 2.5:
+            ax.text(col.min() - 1.2, yi, f"{col.min():.0f}%", va="center", ha="right",
+                    fontsize=8, color=TEXT_MUTED)
+    ax.set_yticks(y, [ASSET_SHORT_LABELS.get(i, i) for i in items])
+    ax.invert_yaxis()
+    ax.set_xlim(0, min(100, composition.values.max() + 8))
+    ax.xaxis.set_major_formatter(lambda x, _: f"{x:.0f}%")
+    ax.set_xlabel("Share of the group's total assets")
+    _clean_axes(ax)
+    ax.spines["left"].set_visible(False)
+    ax.tick_params(axis="y", length=0)
+    fig.suptitle(f"Portfolio mix by wealth group, {period}",
+                 x=0.02, ha="left", fontsize=13, fontweight="bold", color=TEXT)
+    _group_legend(fig, ax, 1 - 0.55 / fig.get_figheight())
+    fig.text(0.02, 0.015, SOURCE_NOTE + " Grey bar spans the lowest to highest group.",
+             fontsize=7.5, color=TEXT_MUTED)
+    fig.subplots_adjust(left=0.17, right=0.97, top=1 - 1.45 / fig.get_figheight(),
+                        bottom=0.95 / fig.get_figheight())
+    path = Path(out_dir) / "Allocation_Dot_Plot.png"
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
+GROWTH_NOTE = ("Group averages, adjusted for inflation with CPI-U. Households move between "
+               "groups over time,\nso this is not the path of the same families.")
+
+
+def plot_growth_index(real_nwph: pd.DataFrame, out_dir: Path) -> Path:
+    """Real net worth per household, each group indexed to 100 in the first quarter."""
+    index = real_nwph / real_nwph.iloc[0] * 100
+    first, last = real_nwph.index[0], real_nwph.index[-1]
+    fig, ax = plt.subplots(figsize=(10, 5.4))
+    ax.axhline(100, color="#bbbbbb", linewidth=1, zorder=1)
+    for group in GROUPS:
+        ax.plot(index.index, index[group], color=GROUP_COLORS[group], linewidth=2,
+                label=GROUP_LABELS[group], zorder=2)
+    # End labels, nudged apart so they never overlap.
+    ends = index.iloc[-1].sort_values()
+    min_gap = (index.values.max() - index.values.min()) * 0.045
+    placed: list[float] = []
+    for group, value in ends.items():
+        y = max(value, placed[-1] + min_gap) if placed else value
+        placed.append(y)
+        dollars = real_nwph[group].iloc[-1]
+        ax.text(last, y, f"  {GROUP_LABELS[group]}  ×{value / 100:.1f}  (${_short_dollars(dollars)})",
+                va="center", ha="left", fontsize=8.5, color=TEXT)
+    ax.set_xlim(first, last)
+    ax.set_ylabel(f"Index, {_quarter_label(first)} = 100")
+    _clean_axes(ax, "y")
+    fig.suptitle(f"Real net worth per household by wealth group, {_quarter_label(first)}–{_quarter_label(last)}",
+                 x=0.02, ha="left", fontsize=13, fontweight="bold", color=TEXT)
+    fig.text(0.02, 0.015, f"{SOURCE_NOTE} {GROWTH_NOTE} Dollar values in {_quarter_label(last)} dollars.",
+             fontsize=7.5, color=TEXT_MUTED)
+    fig.subplots_adjust(left=0.08, right=0.72, top=0.90, bottom=0.14)
+    path = Path(out_dir) / "Growth_Real_Net_Worth_per_Household.png"
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
+def plot_growth_vs_allocation(share: pd.Series, growth: pd.Series, share_label: str,
+                              period_label: str, out_dir: Path) -> Path:
+    """Scatter: average allocation to one asset type vs real growth, one dot per group."""
+    fig, ax = plt.subplots(figsize=(8.5, 5.6))
+    for group in GROUPS:
+        ax.scatter(share[group], growth[group], s=110, color=GROUP_COLORS[group],
+                   edgecolor=SURFACE, linewidth=1.5, zorder=3)
+        ax.annotate(f"{GROUP_LABELS[group]}\n{share[group]:.0f}% → {growth[group]:.1f}%/yr",
+                    (share[group], growth[group]), textcoords="offset points",
+                    xytext=(9, -4), fontsize=8.5, color=TEXT, va="center")
+    ax.set_xlim(0, share.max() * 1.3)
+    ax.set_ylim(0, growth.max() * 1.2)
+    ax.xaxis.set_major_formatter(lambda x, _: f"{x:.0f}%")
+    ax.yaxis.set_major_formatter(lambda y, _: f"{y:.0f}%")
+    ax.set_xlabel(f"Average share of assets in {share_label}, {period_label}")
+    ax.set_ylabel("Real growth of net worth per household, per year")
+    _clean_axes(ax, "both")
+    fig.suptitle(f"Allocation to {share_label} vs. real wealth growth, {period_label}",
+                 x=0.02, ha="left", fontsize=12.5, fontweight="bold", color=TEXT)
+    fig.text(0.02, 0.015,
+             "Five groups only, and allocation moves with wealth level: this shows correlation, not cause.\n"
+             f"{GROWTH_NOTE.replace(chr(10), ' ')}\n{SOURCE_NOTE}",
+             fontsize=7.5, color=TEXT_MUTED)
+    fig.subplots_adjust(left=0.11, right=0.97, top=0.91, bottom=0.21)
+    path = Path(out_dir) / f"Growth_vs_{slugify(share_label)}_Share.png"
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
+def _quarter_label(ts: pd.Timestamp) -> str:
+    return f"{ts.year} Q{ts.quarter}"
+
+
+def _short_dollars(x: float) -> str:
+    for div, suffix in ((1e9, "B"), (1e6, "M"), (1e3, "k")):
+        if abs(x) >= div:
+            return f"{x / div:.1f}{suffix}"
+    return f"{x:.0f}"

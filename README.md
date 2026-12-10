@@ -14,6 +14,26 @@ using the Survey of Consumer Finances. FRED republishes the same numbers as
 
 ## Screenshots
 
+**Portfolio mix by wealth group** (`Allocation_Dot_Plot.png`). Each row is one asset
+type, with one dot per group on a shared axis, so the gaps between groups are easy to read.
+
+![Dot plot of each wealth group's portfolio mix](docs/screenshots/Allocation_Dot_Plot.png)
+
+**Real net worth per household since 1989** (`Growth_Real_Net_Worth_per_Household.png`),
+adjusted for inflation and indexed to 1989 Q3 = 100.
+
+![Real net worth per household by wealth group over time](docs/screenshots/Growth_Real_Net_Worth_per_Household.png)
+
+**Stock allocation vs. real growth** (`Growth_vs_stocks_mutual_funds_Share.png`)
+
+![Average stock allocation against real growth of net worth per household](docs/screenshots/Growth_vs_stocks_mutual_funds_Share.png)
+
+> **Read these as description, not advice.** Groups that held more stocks grew faster,
+> but stock share also rises with wealth itself. Richer households can take more risk,
+> and many became rich *through* equity they owned, so the link isn't causal. Each line
+> is also a group average: households move between groups, so a line is not the path
+> of the same families.
+
 **Every category for the latest quarter** (`Overview_All_Categories.png`)
 
 ![Share of each asset and liability category held by each wealth group](docs/screenshots/Overview_All_Categories.png)
@@ -36,7 +56,7 @@ using the Survey of Consumer Finances. FRED republishes the same numbers as
 ![Share of corporate equities and mutual fund shares held by each wealth group](docs/screenshots/Share_of_Corporate_equities_and_mutual_fund_shares_Distribution.png)
 
 > The screenshots use the DFA release published in December 2026, whose latest
-> quarter is Q2 2026. To regenerate them, run
+> quarter is Q2 2026, and CPI data up to November 2026. To regenerate them, run
 > `python -m wealthviz --fetch --timeseries "Net worth" "Corporate equities and mutual fund shares" --output_dir docs/screenshots`.
 
 ## Features
@@ -51,6 +71,12 @@ using the Survey of Consumer Finances. FRED republishes the same numbers as
 * Draws a **composition-within-group** chart that splits each group's own assets into
   real estate, stocks, pensions, private businesses and so on, and prints its debt as
   a percentage of its assets (with `--fetch`; computed from the DFA dollar amounts).
+* Draws a **dot plot of the portfolio mix**, a non-stacked view of the same data in
+  which every group shares one baseline.
+* Draws **real wealth growth** charts (with `--fetch`). Net worth per household for each
+  group is adjusted for inflation with CPI-U (series `CPIAUCSL`, downloaded from FRED
+  with no key). One chart is a line chart indexed to the first quarter. The other is a
+  scatter of average stock allocation against annual real growth.
 * Optional stacked-area charts showing how the shares change over time (with `--fetch`).
 * Uses only the five groups that don't overlap. The "Top 1%" aggregate is skipped
   because it equals Top 0.1% + 99th–99.9th.
@@ -85,8 +111,9 @@ The categories available for `--timeseries` are: `Net worth`, `Assets`, `Real es
 `Other assets`, `Liabilities`, `Home mortgages`, `Consumer credit`, `Other liabilities`.
 
 Add `--refresh` to ignore the cached download and fetch a new release. With
-`--fetch`, the composition-within-group chart is always generated; skip it with
-`--no-composition`.
+`--fetch`, the composition charts (stacked and dot plot) and the growth charts are
+always generated. Skip them with `--no-composition` or `--no-growth`. The growth charts
+also download CPI from FRED, cached in `~/.cache/wealthviz/cpi.csv`.
 
 ### Option B: text copied from FRED
 
@@ -124,7 +151,8 @@ All PNGs go to `--output_dir` (default `./charts/`):
 
 * `Overview_All_Categories.png`
 * `Share_of_<Category>_Distribution.png`, one per category
-* `Composition_Within_Groups.png`, only with `--fetch`
+* `Composition_Within_Groups.png` and `Allocation_Dot_Plot.png`, only with `--fetch`
+* `Growth_Real_Net_Worth_per_Household.png` and `Growth_vs_stocks_mutual_funds_Share.png`, only with `--fetch`
 * `Timeseries_<Category>.png`, only with `--timeseries`
 
 ## Project layout
@@ -132,7 +160,7 @@ All PNGs go to `--output_dir` (default `./charts/`):
 ```
 wealthviz/
   parser.py     # FRED copy-and-paste text -> DataFrame (categories x groups)
-  dfa.py        # download / read the Federal Reserve DFA zip, composition maths
+  dfa.py        # download / read the Federal Reserve DFA zip and FRED CPI; composition and growth maths
   plotting.py   # matplotlib charts
   cli.py        # argument parsing (python -m wealthviz)
 tests/          # pytest suite (no network needed)

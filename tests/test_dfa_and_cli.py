@@ -80,7 +80,7 @@ def test_cli_with_fetch(tmp_path, monkeypatch, dfa_csv, levels_df):
                         lambda q, refresh=False: (*dfa.shares_for_quarter(history, q), history))
     monkeypatch.setattr(dfa, "load_dfa_levels", lambda: levels_df)
     out = tmp_path / "charts"
-    assert cli.main(["--fetch", "--timeseries", "--output_dir", str(out)]) == 0
+    assert cli.main(["--fetch", "--timeseries", "--no-growth", "--output_dir", str(out)]) == 0
     assert (out / "Composition_Within_Groups.png").exists()
     assert (out / "Timeseries_Net_worth.png").exists()
     assert (out / "Share_of_Real_estate_Distribution.png").exists()
@@ -95,3 +95,75 @@ def test_cli_rejects_fetch_only_flags_with_file(tmp_path):
 def test_cli_reports_missing_file(tmp_path, capsys):
     assert cli.main(["--data_file", str(tmp_path / "nope.txt")]) == 1
     assert "error" in capsys.readouterr().err
+
+
+@pytest.fixture
+def detail_df():
+    rows = []
+    for date, mult in [("2000:Q1", 1.0), ("2010:Q1", 2.0)]:
+        for i, group in enumerate(GROUPS):
+            rows.append({"Date": date, "Category": group,
+                         "Net worth": 1000.0 * (5 - i) * mult, "Household count": 1e3 * (i + 1)})
+    return pd.DataFrame(rows)
+
+
+@pytest.fixture
+def cpi_csv(tmp_path):
+    months = pd.date_range("2000-01-01", "2010-03-01", freq="MS")
+    cpi = pd.Series(100.0, index=months)
+    cpi[months >= "2010-01-01"] = 150.0
+    path = tmp_path / "cpi.csv"
+    cpi.rename_axis("observation_date").rename("CPIAUCSL").to_csv(path)
+    return path
+
+
+def test_net_worth_per_household(detail_df):
+    nwph = dfa.net_worth_per_household(detail_df)
+    assert list(nwph.columns) == GROUPS
+    assert nwph.index[0] == pd.Timestamp("2000-01-01")
+    assert nwph.loc["2000-01-01", "TopPt1"] == pytest.approx(5000 * 1e6 / 1e3)
+
+
+def test_read_cpi_drops_sparse_quarters(tmp_path):
+    path = tmp_path / "cpi.csv"
+    path.write_text("observation_date,CPIAUCSL\n2025-07-01,1\n2025-08-01,2\n2025-09-01,3\n"
+                    "2025-11-01,4\n2025-12-01,6\n2026-01-01,9\n")
+    cpi = dfa.read_cpi(path)
+    assert cpi.to_dict() == {pd.Timestamp("2025-07-01"): 2.0, pd.Timestamp("2025-10-01"): 5.0}
+
+
+def test_deflate_and_growth(detail_df, cpi_csv):
+    nominal = dfa.net_worth_per_household(detail_df)
+    real = dfa.deflate(nominal, dfa.read_cpi(cpi_csv))
+    # Nominal doubled while prices rose 50%: real growth is 4/3 over ten years,
+    # expressed in end-period dollars.
+    assert real.iloc[-1].tolist() == pytest.approx(nominal.iloc[-1].tolist())
+    assert (real.iloc[-1] / real.iloc[0]).tolist() == pytest.approx([4 / 3] * 5)
+    growth = dfa.annualized_growth(real)
+    years = (real.index[-1] - real.index[0]).days / 365.25
+    assert growth["Next9"] == pytest.approx(((4 / 3) ** (1 / years) - 1) * 100)
+
+
+def test_deflate_requires_cpi_for_every_quarter(detail_df):
+    with pytest.raises(ValueError, match="CPI missing"):
+        dfa.deflate(dfa.net_worth_per_household(detail_df), pd.Series(dtype=float))
+
+
+def test_average_share(levels_df):
+    share = dfa.average_share(levels_df, "Real estate")
+    assert list(share.index) == GROUPS
+    assert share["TopPt1"] == pytest.approx(10 / levels_df["Assets"].iloc[0] * 100)
+
+
+def test_cli_growth_charts(tmp_path, monkeypatch, dfa_csv, levels_df, detail_df, cpi_csv):
+    history = dfa.read_dfa_shares(dfa_csv)
+    monkeypatch.setattr(dfa, "load_dfa_shares",
+                        lambda q, refresh=False: (*dfa.shares_for_quarter(history, q), history))
+    monkeypatch.setattr(dfa, "load_dfa_levels", lambda: levels_df)
+    monkeypatch.setattr(dfa, "load_dfa_levels_detail", lambda: detail_df)
+    monkeypatch.setattr(dfa, "load_cpi", lambda: dfa.read_cpi(cpi_csv))
+    out = tmp_path / "charts"
+    assert cli.main(["--fetch", "--output_dir", str(out)]) == 0
+    for name in ["Allocation_Dot_Plot.png", "Growth_Real_Net_Worth_per_Household.png",
+                 "Growth_vs_stocks_mutual_funds_Share.png"]:
+        assert (out / name).exists(), name
