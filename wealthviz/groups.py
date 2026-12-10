@@ -1,21 +1,131 @@
-"""The five non-overlapping wealth percentile groups used by the DFA."""
+"""Population breakdowns published in the Distributional Financial Accounts (DFA)."""
 
-# Canonical keys, from richest to poorest. These match the DFA CSV "Category" values.
-GROUPS = ["TopPt1", "RemainingTop1", "Next9", "Next40", "Bottom50"]
+from __future__ import annotations
 
-GROUP_LABELS = {
-    "TopPt1": "Top 0.1%",
-    "RemainingTop1": "99th–99.9th",
-    "Next9": "90th–99th",
-    "Next40": "50th–90th",
-    "Bottom50": "Bottom 50%",
+from dataclasses import dataclass, field
+
+# Validated categorical palette, in fixed slot order (adjacent-pair CVD-safe).
+PALETTE = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+
+
+@dataclass(frozen=True)
+class Breakdown:
+    """One way of splitting U.S. households into groups.
+
+    ``groups`` maps the DFA ``Category`` code to a display label, in plotting order.
+    """
+
+    key: str                      # file infix: dfa-<key>-shares.csv
+    title: str                    # legend title, e.g. "Net worth percentile group"
+    noun: str                     # used in chart titles: "by <noun>"
+    groups: dict[str, str]
+    growth_comparable: bool = True  # False when groups are cohorts that start near zero
+    note: str = ""
+
+    @property
+    def codes(self) -> list[str]:
+        return list(self.groups)
+
+    @property
+    def colors(self) -> dict[str, str]:
+        return dict(zip(self.groups, PALETTE))
+
+    def label(self, code: str) -> str:
+        return self.groups[code]
+
+
+NETWORTH = Breakdown(
+    key="networth",
+    title="Net worth percentile group",
+    noun="wealth group",
+    groups={
+        "TopPt1": "Top 0.1%",
+        "RemainingTop1": "99th–99.9th",
+        "Next9": "90th–99th",
+        "Next40": "50th–90th",
+        "Bottom50": "Bottom 50%",
+    },
+)
+
+INCOME = Breakdown(
+    key="income",
+    title="Income percentile group",
+    noun="income group",
+    groups={
+        "pct99to100": "Top 1%",
+        "pct80to99": "80th–99th",
+        "pct60to80": "60th–80th",
+        "pct40to60": "40th–60th",
+        "pct20to40": "20th–40th",
+        "pct00to20": "Bottom 20%",
+    },
+)
+
+AGE = Breakdown(
+    key="age",
+    title="Age of household reference person",
+    noun="age group",
+    groups={
+        "ageunder40": "Under 40",
+        "age40to54": "40–54",
+        "age55to69": "55–69",
+        "age70plus": "70 and over",
+    },
+)
+
+GENERATION = Breakdown(
+    key="generation",
+    title="Generation of household reference person",
+    noun="generation",
+    groups={
+        "Silent": "Silent & earlier",
+        "BabyBoom": "Baby boomers",
+        "GenX": "Gen X",
+        "Millennial": "Millennials & later",
+    },
+    growth_comparable=False,
+    note=("Generations are cohorts: Millennials head no households before the late 1990s "
+          "and Gen X very few in 1989, so growth since 1989 mostly reflects aging."),
+)
+
+EDUCATION = Breakdown(
+    key="education",
+    title="Education of household reference person",
+    noun="education level",
+    groups={
+        "College": "College degree",
+        "SomeCollege": "Some college",
+        "HS": "High school",
+        "NoHS": "No high school",
+    },
+)
+
+RACE = Breakdown(
+    key="race",
+    title="Race/ethnicity of household reference person",
+    noun="race/ethnicity",
+    groups={
+        "White": "White",
+        "Black": "Black",
+        "Hispanic": "Hispanic",
+        "Other": "Other",
+    },
+)
+
+BREAKDOWNS: dict[str, Breakdown] = {
+    b.key: b for b in (NETWORTH, INCOME, AGE, GENERATION, EDUCATION, RACE)
 }
 
-# Validated categorical palette (adjacent-pair CVD-safe for stacked segments).
-GROUP_COLORS = {
-    "TopPt1": "#257de0",
-    "RemainingTop1": "#f47230",
-    "Next9": "#00b894",
-    "Next40": "#f2a600",
-    "Bottom50": "#ee7fac",
-}
+# Backwards-compatible aliases for the net-worth breakdown.
+GROUPS = NETWORTH.codes
+GROUP_LABELS = dict(NETWORTH.groups)
+GROUP_COLORS = NETWORTH.colors
+
+
+def breakdown_for(codes) -> Breakdown:
+    """Identify the breakdown whose group codes are exactly ``codes`` (any order)."""
+    wanted = set(codes)
+    for breakdown in BREAKDOWNS.values():
+        if wanted == set(breakdown.codes):
+            return breakdown
+    raise ValueError(f"Unknown set of DFA groups: {sorted(wanted)}")

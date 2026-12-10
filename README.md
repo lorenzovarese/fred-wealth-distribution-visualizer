@@ -4,7 +4,8 @@
 
 Charts showing how U.S. household assets and liabilities are split across wealth
 percentile groups: the top 0.1%, the 99th–99.9th, the 90th–99th, the 50th–90th
-and the bottom 50%.
+and the bottom 50%. The same charts are also available by **income, age,
+generation, education and race/ethnicity** (see [Other breakdowns](#other-breakdowns)).
 
 The data comes from the Federal Reserve Board's **Distributional Financial Accounts
 (DFA)**. The DFA spreads the aggregate household balance sheet from the Financial
@@ -61,9 +62,24 @@ adjusted for inflation and indexed to 1989 Q3 = 100.
 
 ![Share of corporate equities and mutual fund shares held by each wealth group](docs/screenshots/Share_of_Corporate_equities_and_mutual_fund_shares_Distribution.png)
 
+### Other breakdowns
+
+**Real net worth per household by income group** (`--breakdown income`)
+
+![Real net worth per household by income group over time](docs/screenshots/income_Growth_Real_Net_Worth_per_Household.png)
+
+**What each education level owns** (`--breakdown education`)
+
+![Composition of assets within each education level](docs/screenshots/education_Composition_Within_Groups.png)
+
+**Portfolio mix over time by generation** (`--breakdown generation`)
+
+![Small multiples of each generation's portfolio mix over time](docs/screenshots/generation_Allocation_Over_Time_Small_Multiples.png)
+
 > The screenshots use the DFA release published in December 2026, whose latest
 > quarter is Q2 2026, and CPI data up to November 2026. To regenerate them, run
-> `python -m wealthviz --fetch --timeseries "Net worth" "Corporate equities and mutual fund shares" --output_dir docs/screenshots`.
+> `python -m wealthviz --fetch --breakdown all --timeseries "Net worth" "Corporate equities and mutual fund shares" --output_dir charts`
+> and copy the files you want into `docs/screenshots/`.
 
 ## Features
 
@@ -86,7 +102,9 @@ adjusted for inflation and indexed to 1989 Q3 = 100.
   with no key). One chart is a line chart indexed to the first quarter. The other is a
   scatter of average stock allocation against annual real growth.
 * Optional stacked-area charts showing how the shares change over time (with `--fetch`).
-* Uses only the five groups that don't overlap. The "Top 1%" aggregate is skipped
+* **`--breakdown`** groups households by net worth (the default), income, age,
+  generation, education or race/ethnicity, and every `--fetch` chart works with each one.
+* For net worth, uses only the five groups that don't overlap. The "Top 1%" aggregate is skipped
   because it equals Top 0.1% + 99th–99.9th.
 * Uses a colorblind-safe palette and prints values directly on the segments.
 
@@ -118,10 +136,40 @@ The categories available for `--timeseries` are: `Net worth`, `Assets`, `Real es
 `DB pension entitlements`, `DC pension entitlements`, `Unincorporated businesses`,
 `Other assets`, `Liabilities`, `Home mortgages`, `Consumer credit`, `Other liabilities`.
 
-Add `--refresh` to ignore the cached download and fetch a new release. With
-`--fetch`, the composition charts (stacked and dot plot) and the growth charts are
-always generated. Skip them with `--no-composition` or `--no-growth`. `--no-composition` also skips the small multiples. The growth charts
-also download CPI from FRED, cached in `~/.cache/wealthviz/cpi.csv`.
+Add `--refresh` to ignore the cached download and fetch a new release.
+
+With `--fetch`, the composition charts (stacked bar, dot plot and small multiples) and
+the growth charts are always generated. Skip them with `--no-composition` or
+`--no-growth`. The growth charts also download CPI from FRED, cached in
+`~/.cache/wealthviz/cpi.csv`.
+
+#### Other breakdowns
+
+```bash
+python -m wealthviz --fetch --breakdown income               # or age, generation, education, race
+python -m wealthviz --fetch --breakdown all --output_dir out/   # one subfolder per breakdown
+```
+
+| `--breakdown` | Groups (as defined by the Federal Reserve) |
+|---|---|
+| `networth` (default) | Top 0.1%, 99th–99.9th, 90th–99th, 50th–90th and bottom 50% by net worth |
+| `income` | Top 1%, 80th–99th, 60th–80th, 40th–60th, 20th–40th and bottom 20% by income |
+| `age` | Age of the household reference person: under 40, 40–54, 55–69, 70 and over |
+| `generation` | Silent & earlier, baby boomers, Gen X, Millennials & later |
+| `education` | College degree, some college, high school, no high school diploma |
+| `race` | Race/ethnicity of the household reference person: White, Black, Hispanic, Other |
+
+Two things are specific to some breakdowns:
+
+* **Generation** has no growth charts, and the tool prints a note saying so.
+  Generations are cohorts: Millennials head no households before the late 1990s, and
+  Gen X heads very few in 1989, so "growth since 1989" would mostly measure aging.
+* In the portfolio-mix-over-time chart, quarters in which a group holds under 1% of
+  all household assets are hidden, because the mix of a group that small is mostly
+  noise. This matters mainly for young generations, and the chart notes it whenever it
+  happens.
+
+The `--data_file` mode only understands the net-worth tables.
 
 ### Option B: text copied from FRED
 
@@ -155,19 +203,22 @@ recognize, it stops with an error that quotes the line.
 
 ### Output
 
-All PNGs go to `--output_dir` (default `./charts/`):
+All PNGs go to `--output_dir` (default `./charts/`), or with `--breakdown all` to
+one subfolder per breakdown (`charts/income/`, `charts/age/`, …):
 
 * `Overview_All_Categories.png`
 * `Share_of_<Category>_Distribution.png`, one per category
 * `Composition_Within_Groups.png`, `Allocation_Dot_Plot.png` and
   `Allocation_Over_Time_Small_Multiples.png`, only with `--fetch`
-* `Growth_Real_Net_Worth_per_Household.png` and `Growth_vs_stocks_mutual_funds_Share.png`, only with `--fetch`
+* `Growth_Real_Net_Worth_per_Household.png` and `Growth_vs_stocks_mutual_funds_Share.png`,
+  only with `--fetch` (not for `--breakdown generation`)
 * `Timeseries_<Category>.png`, only with `--timeseries`
 
 ## Project layout
 
 ```
 wealthviz/
+  groups.py     # the six DFA breakdowns: group codes, labels, colours
   parser.py     # FRED copy-and-paste text -> DataFrame (categories x groups)
   dfa.py        # download / read the Federal Reserve DFA zip and FRED CPI; composition and growth maths
   plotting.py   # matplotlib charts
@@ -181,7 +232,7 @@ Run the tests with `pytest`.
 
 ## Ideas for later
 
-* The other DFA breakdowns in the same zip: income, age, generation, education and race.
+* The detailed DFA tables (about 28 asset and liability items instead of 13).
 * Interactive charts (Plotly) or a small web front end.
 
 ## Further reading

@@ -13,12 +13,14 @@ from pathlib import Path
 
 import pandas as pd
 
-from .groups import GROUPS
+from .groups import NETWORTH, Breakdown, breakdown_for
 
 DFA_ZIP_URL = "https://www.federalreserve.gov/releases/z1/dataviz/download/zips/dfa.zip"
-SHARES_CSV = "dfa-networth-shares.csv"
-LEVELS_CSV = "dfa-networth-levels.csv"
-LEVELS_DETAIL_CSV = "dfa-networth-levels-detail.csv"
+TABLES = {
+    "shares": "dfa-{key}-shares.csv",
+    "levels": "dfa-{key}-levels.csv",
+    "levels-detail": "dfa-{key}-levels-detail.csv",
+}
 CPI_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCSL"
 DEFAULT_CPI_CACHE = Path.home() / ".cache" / "wealthviz" / "cpi.csv"
 DEFAULT_CACHE = Path.home() / ".cache" / "wealthviz" / "dfa.zip"
@@ -68,29 +70,32 @@ def _read_table(source: str | Path, member: str) -> pd.DataFrame:
                 df = pd.read_csv(fh)
     else:
         df = pd.read_csv(source)
-    unknown = set(df["Category"]) - set(GROUPS)
-    if unknown:
-        raise ValueError(f"Unexpected wealth groups in DFA data: {sorted(unknown)}")
+    breakdown_for(df["Category"].unique())  # raises on unexpected groups
     return df
 
 
-def read_dfa_shares(source: str | Path) -> pd.DataFrame:
+def _codes(df: pd.DataFrame) -> list[str]:
+    """Group codes of a long DFA table, in the breakdown's plotting order."""
+    return breakdown_for(df["Category"].unique()).codes
+
+
+def read_dfa_shares(source: str | Path, breakdown: Breakdown = NETWORTH) -> pd.DataFrame:
     """Read the net-worth-percentile shares table from a DFA zip or extracted CSV.
 
     Returns a long DataFrame with columns ``Date``, ``Category`` and one column per
     asset/liability item (values in percent of the U.S. total).
     """
-    return _read_table(source, SHARES_CSV)
+    return _read_table(source, TABLES["shares"].format(key=breakdown.key))
 
 
-def read_dfa_levels(source: str | Path) -> pd.DataFrame:
-    """Read the net-worth-percentile levels table (millions of U.S. dollars)."""
-    return _read_table(source, LEVELS_CSV)
+def read_dfa_levels(source: str | Path, breakdown: Breakdown = NETWORTH) -> pd.DataFrame:
+    """Read the levels table (millions of U.S. dollars)."""
+    return _read_table(source, TABLES["levels"].format(key=breakdown.key))
 
 
-def read_dfa_levels_detail(source: str | Path) -> pd.DataFrame:
+def read_dfa_levels_detail(source: str | Path, breakdown: Breakdown = NETWORTH) -> pd.DataFrame:
     """Read the detailed levels table, which also carries ``Household count``."""
-    return _read_table(source, LEVELS_DETAIL_CSV)
+    return _read_table(source, TABLES["levels-detail"].format(key=breakdown.key))
 
 
 def _quarter_index(dates: pd.Index) -> pd.DatetimeIndex:
@@ -100,11 +105,13 @@ def _quarter_index(dates: pd.Index) -> pd.DatetimeIndex:
 def net_worth_per_household(detail: pd.DataFrame) -> pd.DataFrame:
     """Average net worth per household (U.S. dollars, nominal) for each group and quarter.
 
-    Indexed by quarter start date, one column per group in :data:`GROUPS`.
+    Indexed by quarter start date, one column per group. Quarters where a group has
+    no households (e.g. Millennials before the late 1990s) are NaN.
     Note: these are *group averages*; households move in and out of a group over time.
     """
-    df = detail.assign(nwph=detail["Net worth"] * 1e6 / detail["Household count"])
-    wide = df.pivot(index="Date", columns="Category", values="nwph")[GROUPS]
+    count = detail["Household count"].where(detail["Household count"] > 0)
+    df = detail.assign(nwph=detail["Net worth"] * 1e6 / count)
+    wide = df.pivot(index="Date", columns="Category", values="nwph")[_codes(detail)]
     wide.index = _quarter_index(wide.index)
     wide.columns.name = None
     return wide.sort_index()
@@ -151,21 +158,31 @@ def annualized_growth(real: pd.DataFrame) -> pd.Series:
 def average_share(levels: pd.DataFrame, item: str) -> pd.Series:
     """Average over all quarters of ``item`` as a percent of each group's assets."""
     ratio = levels[item] / levels["Assets"] * 100
-    return ratio.groupby(levels["Category"]).mean()[GROUPS]
+    return ratio.groupby(levels["Category"]).mean()[_codes(levels)]
 
 
-def composition_history(levels: pd.DataFrame) -> pd.DataFrame:
+def composition_history(levels: pd.DataFrame, min_asset_share: float = 1.0) -> pd.DataFrame:
     """Composition of each group's assets in every quarter.
 
     Returns a DataFrame indexed by quarter start date whose columns are a
     MultiIndex ``(item, group)`` for each item in :data:`ASSET_COMPONENTS`,
     values in percent of that group's total assets.
+
+    Quarters in which a group holds less than ``min_asset_share`` percent of all
+    household assets are set to NaN (e.g. Millennials in the 1990s): the mix of
+    such a small group is dominated by noise. ``attrs["masked"]`` says whether
+    anything was hidden.
     """
-    ratio = levels[ASSET_COMPONENTS].div(levels["Assets"], axis=0) * 100
+    total = levels.groupby("Date")["Assets"].transform("sum")
+    big_enough = levels["Assets"] >= total * min_asset_share / 100
+    assets = levels["Assets"].where((levels["Assets"] > 0) & big_enough)
+    ratio = levels[ASSET_COMPONENTS].div(assets, axis=0) * 100
     ratio[["Date", "Category"]] = levels[["Date", "Category"]]
     wide = ratio.pivot(index="Date", columns="Category", values=ASSET_COMPONENTS)
-    wide = wide.reindex(columns=pd.MultiIndex.from_product([ASSET_COMPONENTS, GROUPS]))
+    wide = wide.reindex(columns=pd.MultiIndex.from_product([ASSET_COMPONENTS, _codes(levels)]))
     wide.index = _quarter_index(wide.index)
+    wide.attrs["masked"] = bool((~big_enough).any())
+    wide.attrs["min_asset_share"] = min_asset_share
     return wide.sort_index()
 
 
@@ -183,7 +200,7 @@ def composition_for_quarter(
     quarter = quarter or available[-1]
     if quarter not in available:
         raise ValueError(f"Quarter {quarter!r} not in data ({available[0]} … {available[-1]})")
-    snap = levels[levels["Date"] == quarter].set_index("Category").drop(columns="Date").loc[GROUPS].astype(float)
+    snap = levels[levels["Date"] == quarter].set_index("Category").drop(columns="Date").loc[_codes(levels)].astype(float)
     composition = snap[ASSET_COMPONENTS].div(snap["Assets"], axis=0) * 100
     debt_ratio = snap["Liabilities"] / snap["Assets"] * 100
     composition.index.name = debt_ratio.index.name = None
@@ -211,7 +228,7 @@ def shares_for_quarter(df: pd.DataFrame, quarter: str | None = None) -> tuple[pd
     if quarter not in available:
         raise ValueError(f"Quarter {quarter!r} not in data ({available[0]} … {available[-1]})")
     snap = df[df["Date"] == quarter].set_index("Category").drop(columns="Date")
-    shares = snap.T[GROUPS]
+    shares = snap.T[_codes(df)]
     shares.index.name = "category"
     shares.columns.name = None
     year, q = quarter.split(":")
@@ -219,19 +236,22 @@ def shares_for_quarter(df: pd.DataFrame, quarter: str | None = None) -> tuple[pd
 
 
 def load_dfa_shares(
-    quarter: str | None = None, cache: Path = DEFAULT_CACHE, refresh: bool = False
+    quarter: str | None = None, cache: Path = DEFAULT_CACHE, refresh: bool = False,
+    breakdown: Breakdown = NETWORTH,
 ) -> tuple[pd.DataFrame, str, pd.DataFrame]:
     """Download (or reuse) the DFA zip; return ``(shares, period, full_history)``."""
-    df = read_dfa_shares(download_dfa(cache, refresh=refresh))
+    df = read_dfa_shares(download_dfa(cache, refresh=refresh), breakdown)
     shares, period = shares_for_quarter(df, quarter)
     return shares, period, df
 
 
-def load_dfa_levels(cache: Path = DEFAULT_CACHE, refresh: bool = False) -> pd.DataFrame:
+def load_dfa_levels(cache: Path = DEFAULT_CACHE, refresh: bool = False,
+                    breakdown: Breakdown = NETWORTH) -> pd.DataFrame:
     """Download (or reuse) the DFA zip and return the levels table."""
-    return read_dfa_levels(download_dfa(cache, refresh=refresh))
+    return read_dfa_levels(download_dfa(cache, refresh=refresh), breakdown)
 
 
-def load_dfa_levels_detail(cache: Path = DEFAULT_CACHE, refresh: bool = False) -> pd.DataFrame:
+def load_dfa_levels_detail(cache: Path = DEFAULT_CACHE, refresh: bool = False,
+                           breakdown: Breakdown = NETWORTH) -> pd.DataFrame:
     """Download (or reuse) the DFA zip and return the detailed levels table."""
-    return read_dfa_levels_detail(download_dfa(cache, refresh=refresh))
+    return read_dfa_levels_detail(download_dfa(cache, refresh=refresh), breakdown)

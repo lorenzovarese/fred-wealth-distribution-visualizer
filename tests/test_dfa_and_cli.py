@@ -77,8 +77,8 @@ def test_cli_with_data_file(tmp_path, capsys):
 def test_cli_with_fetch(tmp_path, monkeypatch, dfa_csv, levels_df):
     history = dfa.read_dfa_shares(dfa_csv)
     monkeypatch.setattr(dfa, "load_dfa_shares",
-                        lambda q, refresh=False: (*dfa.shares_for_quarter(history, q), history))
-    monkeypatch.setattr(dfa, "load_dfa_levels", lambda: levels_df)
+                        lambda q, refresh=False, **kw: (*dfa.shares_for_quarter(history, q), history))
+    monkeypatch.setattr(dfa, "load_dfa_levels", lambda **kw: levels_df)
     out = tmp_path / "charts"
     assert cli.main(["--fetch", "--timeseries", "--no-growth", "--output_dir", str(out)]) == 0
     assert (out / "Composition_Within_Groups.png").exists()
@@ -159,9 +159,9 @@ def test_average_share(levels_df):
 def test_cli_growth_charts(tmp_path, monkeypatch, dfa_csv, levels_df, detail_df, cpi_csv):
     history = dfa.read_dfa_shares(dfa_csv)
     monkeypatch.setattr(dfa, "load_dfa_shares",
-                        lambda q, refresh=False: (*dfa.shares_for_quarter(history, q), history))
-    monkeypatch.setattr(dfa, "load_dfa_levels", lambda: levels_df)
-    monkeypatch.setattr(dfa, "load_dfa_levels_detail", lambda: detail_df)
+                        lambda q, refresh=False, **kw: (*dfa.shares_for_quarter(history, q), history))
+    monkeypatch.setattr(dfa, "load_dfa_levels", lambda **kw: levels_df)
+    monkeypatch.setattr(dfa, "load_dfa_levels_detail", lambda **kw: detail_df)
     monkeypatch.setattr(dfa, "load_cpi", lambda: dfa.read_cpi(cpi_csv))
     out = tmp_path / "charts"
     assert cli.main(["--fetch", "--output_dir", str(out)]) == 0
@@ -177,3 +177,90 @@ def test_composition_history_matches_snapshot(levels_df):
     snapshot, _, _ = dfa.composition_for_quarter(levels_df, "2025:Q1")
     for item in dfa.ASSET_COMPONENTS:
         assert history[item].iloc[-1].tolist() == pytest.approx(snapshot[item].tolist())
+
+
+def test_composition_history_hides_tiny_groups(levels_df):
+    tiny = levels_df.copy()
+    rows = (tiny["Category"] == "Bottom50") & (tiny["Date"] == "2024:Q4")
+    tiny.loc[rows, dfa.ASSET_COMPONENTS] = 0.001
+    tiny.loc[rows, "Assets"] = 0.007
+    history = dfa.composition_history(tiny)
+    assert history.attrs["masked"] is True
+    assert history[("Real estate", "Bottom50")].isna().tolist() == [True, False]
+    assert dfa.composition_history(levels_df).attrs["masked"] is False
+
+
+# --- other breakdowns -------------------------------------------------------
+
+import zipfile
+
+from wealthviz.groups import AGE, BREAKDOWNS, GENERATION, NETWORTH, breakdown_for
+
+
+def test_breakdown_for_identifies_each_breakdown():
+    for b in BREAKDOWNS.values():
+        assert breakdown_for(reversed(b.codes)) is b
+    with pytest.raises(ValueError, match="Unknown set"):
+        breakdown_for(["TopPt1", "Black"])
+
+
+def test_every_breakdown_fits_the_palette():
+    for b in BREAKDOWNS.values():
+        assert len(b.colors) == len(b.codes)
+
+
+def _age_zip(tmp_path):
+    rows = []
+    for date in ["2024:Q4", "2025:Q1"]:
+        for i, code in enumerate(AGE.codes):
+            rows.append({"Date": date, "Category": code, "Net worth": 25.0, "Assets": 25.0})
+    path = tmp_path / "dfa.zip"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("dfa-age-shares.csv", pd.DataFrame(rows).to_csv(index=False))
+    return path
+
+
+def test_read_other_breakdown_from_zip(tmp_path):
+    df = dfa.read_dfa_shares(_age_zip(tmp_path), AGE)
+    shares, period = dfa.shares_for_quarter(df)
+    assert list(shares.columns) == AGE.codes  # breakdown order, not file order
+    assert period == "Q1 2025"
+
+
+def test_reading_wrong_breakdown_member_fails(tmp_path):
+    with pytest.raises(KeyError):
+        dfa.read_dfa_shares(_age_zip(tmp_path), NETWORTH)
+
+
+def test_cli_rejects_breakdown_with_data_file():
+    from tests.test_parser import EXAMPLE
+
+    assert cli.main(["--data_file", str(EXAMPLE), "--breakdown", "age"]) == 2
+
+
+def test_cli_skips_growth_for_generation(tmp_path, monkeypatch, capsys):
+    rows = [{"Date": "2025:Q1", "Category": c, "Net worth": 25.0, "Assets": 25.0}
+            for c in GENERATION.codes]
+    history = pd.DataFrame(rows)
+    monkeypatch.setattr(dfa, "load_dfa_shares",
+                        lambda q, refresh=False, **kw: (*dfa.shares_for_quarter(history, q), history))
+    monkeypatch.setattr(dfa, "load_cpi", lambda: pytest.fail("CPI must not be downloaded"))
+    out = tmp_path / "charts"
+    assert cli.main(["--fetch", "--breakdown", "generation", "--no-composition",
+                     "--output_dir", str(out)]) == 0
+    assert "skipping growth charts for 'generation'" in capsys.readouterr().err
+    assert not list(out.glob("Growth_*"))
+
+
+def test_cli_all_breakdowns_write_subfolders(tmp_path, monkeypatch):
+    def fake_shares(q, refresh=False, breakdown=NETWORTH):
+        rows = [{"Date": "2025:Q1", "Category": c, "Net worth": 10.0} for c in breakdown.codes]
+        history = pd.DataFrame(rows)
+        return (*dfa.shares_for_quarter(history, q), history)
+
+    monkeypatch.setattr(dfa, "load_dfa_shares", fake_shares)
+    out = tmp_path / "charts"
+    assert cli.main(["--fetch", "--breakdown", "all", "--no-composition", "--no-growth",
+                     "--output_dir", str(out)]) == 0
+    assert sorted(p.name for p in out.iterdir()) == sorted(BREAKDOWNS)
+    assert (out / "race" / "Share_of_Net_worth_Distribution.png").exists()
