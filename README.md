@@ -230,6 +230,24 @@ docs/screenshots/
 
 Run the tests with `pytest`.
 
+## Static website (branch `static-website`)
+
+`site/` is a one-page summary of the main results: plain HTML and CSS plus PNGs
+copied from `docs/screenshots/`, with no build step. To preview it locally:
+
+```bash
+python -m http.server -d site 8000   # then open http://localhost:8000
+```
+
+Every push to the `static-website` branch runs `.github/workflows/deploy-site.yml`.
+That workflow checks that every file the page references exists, then uploads
+`site/` over FTPS to `/htdocs/wealth-distribution/` on Tophost. It needs an
+`FTP_PASSWORD` secret in this repository. Until that secret exists the workflow
+skips the upload, and run by hand on any other branch it is a dry run.
+
+To refresh the charts, regenerate them (see [Screenshots](#screenshots)) and copy
+the PNGs used by `site/index.html` into `site/img/`.
+
 ## Ideas for later
 
 * The detailed DFA tables (about 28 asset and liability items instead of 13).

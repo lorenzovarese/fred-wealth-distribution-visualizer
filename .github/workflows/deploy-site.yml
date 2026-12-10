@@ -1,0 +1,106 @@
+name: Deploy static website to Tophost
+
+# Publishes site/ (plain HTML/CSS/PNG, no build step) to
+# https://lorenzovarese.com/wealth-distribution/
+#
+# Runs on every push to the static-website branch. Run by hand on any other
+# branch, it is a dry run: it lists the uploads and deletions it would make
+# without changing the server.
+#
+# Until the FTP_PASSWORD secret is added to THIS repository
+# (Settings -> Secrets and variables -> Actions), the job checks the site and
+# then skips the upload, so pushing the branch is harmless.
+
+on:
+  push:
+    branches: [static-website]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-static-website
+  cancel-in-progress: false
+
+env:
+  # Upload into a SUBFOLDER, never /htdocs/ itself. FTP-Deploy-Action keeps its
+  # sync state in <server-dir>/.ftp-deploy-sync-state.json and deletes files that
+  # are in that state but no longer in local-dir. A separate folder gives this
+  # site its own state file, so it can never touch the main website, and the
+  # main website's deploy leaves this folder alone (it never uploaded it).
+  SERVER_DIR: /htdocs/wealth-distribution/
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      # Fail before uploading if the page references a file that is not there.
+      - name: Check site files
+        run: |
+          set -euo pipefail
+          test -f site/index.html
+          missing=0
+          for ref in $(grep -oE '(src|href)="[^"#:]+"' site/index.html | sed -E 's/^(src|href)="//; s/"$//'); do
+            if [ ! -e "site/$ref" ]; then echo "::error::site/index.html references missing file: $ref"; missing=1; fi
+          done
+          exit $missing
+
+      - name: Check that the FTP password is configured
+        id: secret
+        env:
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          if [ -n "$FTP_PASSWORD" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::FTP_PASSWORD is not set in this repository; skipping the upload."
+          fi
+
+      # Tophost's FTP sometimes doesn't answer (connect ETIMEDOUT on port 21),
+      # e.g. after several deploys in a short time. One failed attempt is not
+      # fatal: wait 2 minutes and try once more. The sync state file makes the
+      # second attempt upload only what the first one didn't.
+      - name: Upload (attempt 1)
+        id: upload1
+        if: steps.secret.outputs.configured == 'true'
+        continue-on-error: true
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
+        env:
+          # Tophost resets FTPS data connections that can't reuse the TLS session,
+          # which Node's TLS 1.3 can't do there (read ECONNRESET (data socket)).
+          # Connect over IPv4 only, with the normal TCP timeout: by default Node
+          # gives each address 250 ms ("happy eyeballs"), too short from GitHub to
+          # Tophost, then tries IPv6, which runners don't have (connect ETIMEDOUT).
+          NODE_OPTIONS: --tls-max-v1.2 --dns-result-order=ipv4first --no-network-family-autoselection
+        with:
+          server: ftp.lorenzovarese.com
+          username: lorenzovarese.com
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          security: loose # Tophost's certificate doesn't match the domain
+          local-dir: ./site/
+          server-dir: ${{ env.SERVER_DIR }}
+          dry-run: ${{ github.ref != 'refs/heads/static-website' }}
+          timeout: 60000
+
+      - name: Wait before retrying
+        if: steps.upload1.outcome == 'failure'
+        run: sleep 120
+
+      - name: Upload (attempt 2)
+        if: steps.upload1.outcome == 'failure'
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
+        env:
+          NODE_OPTIONS: --tls-max-v1.2 --dns-result-order=ipv4first --no-network-family-autoselection
+        with:
+          server: ftp.lorenzovarese.com
+          username: lorenzovarese.com
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          security: loose # Tophost's certificate doesn't match the domain
+          local-dir: ./site/
+          server-dir: ${{ env.SERVER_DIR }}
+          dry-run: ${{ github.ref != 'refs/heads/static-website' }}
+          timeout: 60000
