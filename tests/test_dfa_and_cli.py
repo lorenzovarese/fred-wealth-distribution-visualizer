@@ -17,6 +17,33 @@ def dfa_csv(tmp_path):
     return path
 
 
+@pytest.fixture
+def levels_df():
+    rows = []
+    for date in ["2024:Q4", "2025:Q1"]:
+        for i, group in enumerate(GROUPS):
+            items = {c: float(10 * (j + 1) + i) for j, c in enumerate(dfa.ASSET_COMPONENTS)}
+            assets = sum(items.values())
+            rows.append({"Date": date, "Category": group, "Net worth": assets - 50 * i,
+                         "Assets": assets, **items, "Liabilities": 50.0 * i})
+    return pd.DataFrame(rows)
+
+
+def test_composition_rows_sum_to_100(levels_df):
+    composition, debt_ratio, period = dfa.composition_for_quarter(levels_df)
+    assert period == "Q1 2025"
+    assert list(composition.index) == GROUPS
+    assert list(composition.columns) == dfa.ASSET_COMPONENTS
+    assert composition.sum(axis=1).tolist() == pytest.approx([100.0] * 5)
+    assert debt_ratio["TopPt1"] == 0.0
+    assert debt_ratio["Bottom50"] == pytest.approx(200 / levels_df["Assets"].iloc[4] * 100)
+
+
+def test_composition_unknown_quarter(levels_df):
+    with pytest.raises(ValueError, match="not in data"):
+        dfa.composition_for_quarter(levels_df, "1900:Q1")
+
+
 def test_shares_for_latest_quarter(dfa_csv):
     df = dfa.read_dfa_shares(dfa_csv)
     shares, period = dfa.shares_for_quarter(df)
@@ -47,12 +74,14 @@ def test_cli_with_data_file(tmp_path, capsys):
     assert names == ["Overview_All_Categories.png", "Share_of_Total_Assets_Distribution.png"]
 
 
-def test_cli_with_fetch(tmp_path, monkeypatch, dfa_csv):
+def test_cli_with_fetch(tmp_path, monkeypatch, dfa_csv, levels_df):
     history = dfa.read_dfa_shares(dfa_csv)
     monkeypatch.setattr(dfa, "load_dfa_shares",
                         lambda q, refresh=False: (*dfa.shares_for_quarter(history, q), history))
+    monkeypatch.setattr(dfa, "load_dfa_levels", lambda: levels_df)
     out = tmp_path / "charts"
     assert cli.main(["--fetch", "--timeseries", "--output_dir", str(out)]) == 0
+    assert (out / "Composition_Within_Groups.png").exists()
     assert (out / "Timeseries_Net_worth.png").exists()
     assert (out / "Share_of_Real_estate_Distribution.png").exists()
 

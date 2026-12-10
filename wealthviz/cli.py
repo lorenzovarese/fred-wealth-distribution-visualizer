@@ -28,6 +28,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--quarter", help="With --fetch: quarter to plot, e.g. 2024:Q4 (default: latest).")
     p.add_argument("--timeseries", nargs="*", metavar="CATEGORY", default=None,
                    help="With --fetch: also plot shares over time (default category: 'Net worth').")
+    p.add_argument("--no-composition", dest="composition", action="store_false",
+                   help="With --fetch: skip the composition-within-group chart.")
     p.add_argument("--refresh", action="store_true", help="With --fetch: ignore the cached download.")
     return p
 
@@ -38,10 +40,12 @@ def main(argv: list[str] | None = None) -> int:
         print("error: --quarter, --timeseries and --refresh require --fetch", file=sys.stderr)
         return 2
 
-    history = None
+    history = composition = None
     try:
         if args.fetch:
             shares, period, history = dfa.load_dfa_shares(args.quarter, refresh=args.refresh)
+            if args.composition:
+                composition = dfa.composition_for_quarter(dfa.load_dfa_levels(), args.quarter)
         else:
             shares, period = parse_fred_file(args.data_file, column=args.date_column_index)
     except (ParseError, ValueError, OSError) as exc:
@@ -51,6 +55,8 @@ def main(argv: list[str] | None = None) -> int:
     args.output_dir.mkdir(parents=True, exist_ok=True)
     written = [plotting.plot_overview(shares, period, args.output_dir)]
     written += [plotting.plot_category(shares, c, period, args.output_dir) for c in shares.index]
+    if composition is not None:
+        written.append(plotting.plot_composition(*composition, args.output_dir))
     if history is not None and args.timeseries is not None:
         for category in args.timeseries or ["Net worth"]:
             try:

@@ -18,6 +18,11 @@ using the Survey of Consumer Finances. FRED republishes the same numbers as
 
 ![Share of each asset and liability category held by each wealth group](docs/screenshots/Overview_All_Categories.png)
 
+**Composition within each group: what each group's own assets are made of**
+(`Composition_Within_Groups.png`, with debt as a % of assets on the right)
+
+![Composition of assets within each wealth group](docs/screenshots/Composition_Within_Groups.png)
+
 **Share of net worth since 1989** (`--timeseries "Net worth"`)
 
 ![Share of U.S. net worth by wealth group over time](docs/screenshots/Timeseries_Net_worth.png)
@@ -43,6 +48,9 @@ using the Survey of Consumer Finances. FRED republishes the same numbers as
   original copy-and-paste workflow still works.
 * Writes one 100% stacked bar per asset or liability category, plus an overview
   with all categories in one chart.
+* Draws a **composition-within-group** chart that splits each group's own assets into
+  real estate, stocks, pensions, private businesses and so on, and prints its debt as
+  a percentage of its assets (with `--fetch`; computed from the DFA dollar amounts).
 * Optional stacked-area charts showing how the shares change over time (with `--fetch`).
 * Uses only the five groups that don't overlap. The "Top 1%" aggregate is skipped
   because it equals Top 0.1% + 99th–99.9th.
@@ -50,14 +58,14 @@ using the Survey of Consumer Finances. FRED republishes the same numbers as
 
 ## Installation
 
-Requires Python 3.10 or newer.
+Requires Python 3.10 or newer. All dependencies are declared in `pyproject.toml`.
 
 ```bash
 git clone https://github.com/lorenzovarese/fred-wealth-distribution-visualizer.git
 cd fred-wealth-distribution-visualizer
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"            # or: pip install -r requirements.txt
+pip install -e .                   # add ".[dev]" for pytest
 ```
 
 ## Usage
@@ -76,7 +84,9 @@ The categories available for `--timeseries` are: `Net worth`, `Assets`, `Real es
 `DB pension entitlements`, `DC pension entitlements`, `Unincorporated businesses`,
 `Other assets`, `Liabilities`, `Home mortgages`, `Consumer credit`, `Other liabilities`.
 
-Add `--refresh` to ignore the cached download and fetch a new release.
+Add `--refresh` to ignore the cached download and fetch a new release. With
+`--fetch`, the composition-within-group chart is always generated; skip it with
+`--no-composition`.
 
 ### Option B: text copied from FRED
 
@@ -114,6 +124,7 @@ All PNGs go to `--output_dir` (default `./charts/`):
 
 * `Overview_All_Categories.png`
 * `Share_of_<Category>_Distribution.png`, one per category
+* `Composition_Within_Groups.png`, only with `--fetch`
 * `Timeseries_<Category>.png`, only with `--timeseries`
 
 ## Project layout
@@ -121,7 +132,7 @@ All PNGs go to `--output_dir` (default `./charts/`):
 ```
 wealthviz/
   parser.py     # FRED copy-and-paste text -> DataFrame (categories x groups)
-  dfa.py        # download / read the Federal Reserve DFA zip
+  dfa.py        # download / read the Federal Reserve DFA zip, composition maths
   plotting.py   # matplotlib charts
   cli.py        # argument parsing (python -m wealthviz)
 tests/          # pytest suite (no network needed)
@@ -133,9 +144,8 @@ Run the tests with `pytest`.
 
 ## Ideas for later
 
-* Composition *within* each group, for example the share of the top 0.1%'s assets
-  that is real estate. It can be computed from `dfa-networth-levels.csv`, which is
-  already in the downloaded zip.
+* Composition within each group over time, for example how the top 0.1%'s stock
+  share has changed since 1989.
 * The other DFA breakdowns in the same zip: income, age, generation, education and race.
 * Interactive charts (Plotly) or a small web front end.
 
@@ -147,4 +157,4 @@ Run the tests with `pytest`.
 
 ## License
 
-No license has been chosen yet. Until one is added, all rights are reserved.
+Licensed under the [Apache License, Version 2.0](LICENSE).

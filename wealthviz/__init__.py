@@ -6,7 +6,7 @@ which FRED republishes as "Distribution of Household Wealth in the U.S. since 19
 
 from .groups import GROUPS, GROUP_LABELS
 from .parser import parse_fred_text, parse_fred_file
-from .dfa import load_dfa_shares
+from .dfa import composition_for_quarter, load_dfa_levels, load_dfa_shares
 
 __all__ = [
     "GROUPS",
@@ -14,5 +14,7 @@ __all__ = [
     "parse_fred_text",
     "parse_fred_file",
     "load_dfa_shares",
+    "load_dfa_levels",
+    "composition_for_quarter",
 ]
 __version__ = "0.1.0"

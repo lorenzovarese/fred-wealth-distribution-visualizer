@@ -19,7 +19,19 @@ TEXT_MUTED = "#666666"
 GRID = "#e6e6e6"
 SURFACE = "#ffffff"
 SOURCE_NOTE = "Source: Federal Reserve, Distributional Financial Accounts (via FRED)."
-MIN_LABEL_SHARE = 3.0  # don't print values inside segments narrower than this (in %)
+MIN_LABEL_SHARE = 3.0
+
+# Fixed categorical order for asset types (validated palette, slots 1-7).
+ASSET_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2"]
+ASSET_SHORT_LABELS = {
+    "Real estate": "Real estate",
+    "Consumer durables": "Consumer durables",
+    "Corporate equities and mutual fund shares": "Stocks & mutual funds",
+    "DB pension entitlements": "DB pensions",
+    "DC pension entitlements": "DC pensions",
+    "Unincorporated businesses": "Private businesses",
+    "Other assets": "Other assets",
+}  # don't print values inside segments narrower than this (in %)
 
 plt.rcParams.update(
     {
@@ -164,6 +176,45 @@ def plot_timeseries(history: pd.DataFrame, category: str, out_dir: Path) -> Path
     fig.text(0.02, 0.015, SOURCE_NOTE, fontsize=7.5, color=TEXT_MUTED)
     fig.subplots_adjust(left=0.07, right=0.80, top=0.90, bottom=0.10)
     path = Path(out_dir) / f"Timeseries_{slugify(category)}.png"
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
+def plot_composition(composition: pd.DataFrame, debt_ratio: pd.Series, period: str,
+                     out_dir: Path) -> Path:
+    """What each wealth group's own assets are made of (each row sums to 100%)."""
+    fig, ax = plt.subplots(figsize=(10, 4.6))
+    y = list(range(len(composition)))
+    left = pd.Series(0.0, index=composition.index)
+    for item, color in zip(composition.columns, ASSET_COLORS):
+        values = composition[item]
+        ax.barh(y, values, left=left, height=0.68, color=color, edgecolor=SURFACE,
+                linewidth=2, label=ASSET_SHORT_LABELS.get(item, item))
+        for yi, (v, l) in enumerate(zip(values, left)):
+            if v >= MIN_LABEL_SHARE + 1:
+                ax.text(l + v / 2, yi, f"{v:.0f}", ha="center", va="center",
+                        fontsize=8.5, color=_label_color(color))
+        left = left + values
+    ax.set_yticks(y, [GROUP_LABELS[g] for g in composition.index])
+    ax.invert_yaxis()
+    _style_share_axis(ax)
+    # Debt as a share of assets, printed as a text column to the right.
+    ax.text(1.015, 1.0, "Debt /\nassets", transform=ax.transAxes, ha="left", va="bottom",
+            fontsize=8.5, color=TEXT_MUTED)
+    for yi, g in enumerate(composition.index):
+        ax.text(101.5, yi, f"{debt_ratio[g]:.0f}%", ha="left", va="center",
+                fontsize=9, color=TEXT)
+    fig.suptitle(f"What each wealth group owns: composition of its assets, {period}",
+                 x=0.02, ha="left", fontsize=13, fontweight="bold", color=TEXT)
+    handles, labels = ax.get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", ncol=len(labels), frameon=False,
+               bbox_to_anchor=(0.5, 0.90), handlelength=0.9, handletextpad=0.4,
+               columnspacing=1.0, labelcolor=TEXT, fontsize=8.5)
+    fig.text(0.02, 0.02, SOURCE_NOTE + " Each row: % of that group's total assets.",
+             fontsize=7.5, color=TEXT_MUTED)
+    fig.subplots_adjust(left=0.13, right=0.92, top=0.76, bottom=0.12)
+    path = Path(out_dir) / "Composition_Within_Groups.png"
     fig.savefig(path, dpi=150)
     plt.close(fig)
     return path
