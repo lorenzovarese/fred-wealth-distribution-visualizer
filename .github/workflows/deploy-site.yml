@@ -58,6 +58,25 @@ jobs:
             echo "::notice::FTP_PASSWORD is not set in this repository; skipping the upload."
           fi
 
+      # Diagnostics only (never fails the job, never logs in): can the runner
+      # open TCP port 21 over IPv4, and does the server send its "220" greeting?
+      # "no TCP connection" means the server or a firewall is not answering
+      # this runner's IP at all; "connected, no greeting" means it accepts the
+      # connection but stalls, which basic-ftp reports as Timeout (control socket).
+      - name: Probe FTP server
+        if: steps.secret.outputs.configured == 'true'
+        continue-on-error: true
+        run: |
+          host=ftp.lorenzovarese.com
+          ip=$(getent ahostsv4 "$host" | awk 'NR==1 {print $1}')
+          echo "runner IPv4: $(curl -s --max-time 10 https://api.ipify.org || echo unknown)"
+          echo "$host -> $ip"
+          if timeout 25 bash -c "exec 3<>/dev/tcp/$ip/21 && echo 'TCP 21: connected' && timeout 15 head -n 1 <&3"; then
+            :
+          else
+            echo "TCP 21: no TCP connection or no greeting within the time limit"
+          fi
+
       # Tophost's FTP sometimes doesn't answer (connect ETIMEDOUT on port 21),
       # e.g. after several deploys in a short time. One failed attempt is not
       # fatal: wait 2 minutes and try once more. The sync state file makes the
@@ -88,6 +107,25 @@ jobs:
       - name: Wait before retrying
         if: steps.upload1.outcome == 'failure'
         run: sleep 120
+
+      # Diagnostics only (never fails the job, never logs in): can the runner
+      # open TCP port 21 over IPv4, and does the server send its "220" greeting?
+      # "no TCP connection" means the server or a firewall is not answering
+      # this runner's IP at all; "connected, no greeting" means it accepts the
+      # connection but stalls, which basic-ftp reports as Timeout (control socket).
+      - name: Probe FTP server (before attempt 2)
+        if: steps.upload1.outcome == 'failure'
+        continue-on-error: true
+        run: |
+          host=ftp.lorenzovarese.com
+          ip=$(getent ahostsv4 "$host" | awk 'NR==1 {print $1}')
+          echo "runner IPv4: $(curl -s --max-time 10 https://api.ipify.org || echo unknown)"
+          echo "$host -> $ip"
+          if timeout 25 bash -c "exec 3<>/dev/tcp/$ip/21 && echo 'TCP 21: connected' && timeout 15 head -n 1 <&3"; then
+            :
+          else
+            echo "TCP 21: no TCP connection or no greeting within the time limit"
+          fi
 
       - name: Upload (attempt 2)
         if: steps.upload1.outcome == 'failure'
