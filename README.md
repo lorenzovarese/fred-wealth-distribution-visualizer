@@ -232,8 +232,13 @@ Run the tests with `pytest`.
 
 ## Static website (branch `static-website`)
 
-`site/` is a one-page summary of the main results: plain HTML and CSS plus PNGs
-copied from `docs/screenshots/`, with no build step. To preview it locally:
+`site/` is a one-page summary of the main results: one HTML file plus PNGs copied
+from `docs/screenshots/`, with no build step. Its styling comes from the shared design
+system on the live site (`https://www.lorenzovarese.com/styles.css`), linked by URL so
+it stays in sync. Only a few page-specific rules are inlined, and they're built from that
+stylesheet's tokens. The Inter web font is served without CORS headers, so a local
+preview falls back to the system font; on lorenzovarese.com it loads normally. To
+preview it locally:
 
 ```bash
 python -m http.server -d site 8000   # then open http://localhost:8000
