@@ -13,7 +13,6 @@ import matplotlib.dates
 import matplotlib.ticker
 import matplotlib.pyplot as plt
 from matplotlib import font_manager
-from matplotlib.colors import LinearSegmentedColormap
 import numpy as np
 import pandas as pd
 
@@ -24,14 +23,7 @@ TEXT_MUTED = "#666666"
 GRID = "#e6e6e6"
 SURFACE = "#ffffff"
 SOURCE_NOTE = "Source: Federal Reserve, Distributional Financial Accounts (via FRED)."
-MIN_LABEL_SHARE = 3.0
 
-# Asset types only meet as neighbours in stacked bars, so this Okabe-Ito order keeps
-# every adjacent pair distinct under protan-, deutan- and tritanopia (yellow is
-# safe here because it is a filled segment, never a thin mark on white).
-ASSET_COLORS = ["#0072B2", "#E69F00", "#333333", "#009E73", "#F0E442", "#D55E00", "#56B4E9"]
-# Sequential single-hue ramp (light to dark blue) for magnitudes, e.g. the overview heatmap.
-SHARE_CMAP = LinearSegmentedColormap.from_list("share", ["#f1f7fc", "#9ccae8", "#0072B2", "#003a5c"])
 ASSET_SHORT_LABELS = {
     "Real estate": "Real estate",
     "Consumer durables": "Consumer durables",
@@ -40,7 +32,7 @@ ASSET_SHORT_LABELS = {
     "DC pension entitlements": "DC pensions",
     "Unincorporated businesses": "Private businesses",
     "Other assets": "Other assets",
-}  # don't print values inside segments narrower than this (in %)
+}
 
 # Inter, the font of lorenzovarese.com, ships with the package (SIL OFL 1.1, fonts/OFL.txt)
 # so every chart renders the same on any machine.
@@ -68,72 +60,86 @@ def slugify(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "_", text).strip("_")
 
 
-def _label_color(hex_color: str) -> str:
-    """Pick dark or white text for legibility on a filled segment."""
-    r, g, b = (int(hex_color[i : i + 2], 16) / 255 for i in (1, 3, 5))
-    lum = 0.2126 * r**2.2 + 0.7152 * g**2.2 + 0.0722 * b**2.2
-    return TEXT if lum > 0.3 else "#ffffff"
+def _legend(fig, ax, b: Breakdown, y: float, labels: list[str] | None = None) -> None:
+    handles, default = ax.get_legend_handles_labels()
+    fig.legend(handles, labels or default, loc="upper left", ncol=len(handles), frameon=False,
+               bbox_to_anchor=(0.012, y), handlelength=1.0, handletextpad=0.5,
+               columnspacing=1.4, labelcolor=TEXT, fontsize=9)
 
 
-def _style_share_axis(ax) -> None:
-    ax.set_xlim(0, 100)
+def _header(fig, title: str, subtitle: str) -> None:
+    h = fig.get_figheight()
+    fig.suptitle(title, x=0.02, y=1 - 0.18 / h, ha="left", va="top", fontsize=13,
+                 fontweight="bold", color=TEXT)
+    fig.text(0.02, 1 - 0.55 / h, subtitle, ha="left", va="top", fontsize=9,
+             color=TEXT_MUTED)
+
+
+def _percent_axis(ax, xmax: float) -> None:
+    ax.set_xlim(0, xmax)
     ax.xaxis.set_major_formatter(lambda x, _: f"{x:.0f}%")
+    ax.xaxis.tick_top()
     ax.grid(axis="x", color=GRID, linewidth=0.8)
     ax.set_axisbelow(True)
-    for side in ("top", "right", "left"):
+    for side in ("top", "right", "bottom"):
         ax.spines[side].set_visible(False)
-    ax.tick_params(axis="y", length=0)
+    ax.spines["left"].set_color("#999999")
+    ax.tick_params(axis="y", length=0, pad=8)
+    ax.tick_params(axis="x", length=0, colors=TEXT_MUTED, labelsize=8.5)
 
 
-def _legend(fig, ax, b: Breakdown) -> None:
-    handles, labels = ax.get_legend_handles_labels()
-    fig.legend(
-        handles,
-        labels,
-        loc="upper center",
-        ncol=len(b.codes),
-        frameon=False,
-        bbox_to_anchor=(0.5, 0.93),
-        handlelength=1.0,
-        columnspacing=1.4,
-        labelcolor=TEXT,
-        title=b.title,
-        title_fontsize=9,
-    )
+def _grouped_barh(ax, data: pd.DataFrame, b: Breakdown, row_labels: list[str],
+                  decimals: int = 1, bold_rows: frozenset[str] = frozenset(),
+                  block_end: int | None = None) -> None:
+    """Grouped horizontal bars: one cluster per row of ``data``, one bar per group.
+
+    Every bar starts at zero, so all of them can be compared by length.
+    """
+    n = len(b.codes)
+    slot = 0.84 / n
+    rows = np.arange(len(data))
+    for gi, group in enumerate(b.codes):
+        y = rows + (gi - (n - 1) / 2) * slot
+        values = data[group].to_numpy()
+        ax.barh(y, values, height=slot * 0.86, color=b.colors[group], label=b.label(group))
+        for yi, v in zip(y, values):
+            ax.text(v, yi, f" {v:.{decimals}f}", ha="left", va="center", fontsize=7.5,
+                    color=TEXT)
+    for edge in rows[1:] - 0.5:  # hairline between clusters, a darker one after a block
+        heavy = block_end is not None and edge == block_end - 0.5
+        ax.axhline(edge, color="#999999" if heavy else GRID, linewidth=1.2 if heavy else 0.8,
+                   zorder=0)
+    ax.set_ylim(len(data) - 0.5, -0.5)
+    ax.set_yticks(rows, row_labels)
+    for label in ax.get_yticklabels():
+        label.set_color(TEXT)
+        if label.get_text() in bold_rows:
+            label.set_fontweight("bold")
 
 
-def _stacked_barh(ax, shares: pd.DataFrame, b: Breakdown, height: float = 0.7) -> None:
-    left = pd.Series(0.0, index=shares.index)
-    y = range(len(shares))
-    for group in b.codes:
-        values = shares[group]
-        color = b.colors[group]
-        ax.barh(
-            list(y), values, left=left, height=height, color=color,
-            edgecolor=SURFACE, linewidth=2, label=b.label(group),
-        )
-        for yi, (v, l) in enumerate(zip(values, left)):
-            if v >= MIN_LABEL_SHARE:
-                ax.text(l + v / 2, yi, f"{v:.1f}", ha="center", va="center",
-                        fontsize=8.5, color=_label_color(color))
-        left = left + values
-    ax.set_yticks(list(y), [textwrap.fill(str(c), 26) for c in shares.index])
-    ax.invert_yaxis()
+TOTAL_ROWS = frozenset({"Net worth", "Assets", "Liabilities"})
 
 
 def plot_category(shares: pd.DataFrame, category: str, period: str, out_dir: Path) -> Path:
-    """One 100% stacked bar showing how ``category`` is split across groups."""
+    """One bar per group: its share of the U.S. total of ``category``."""
     b = breakdown_for(shares.columns)
-    row = shares.loc[[category]]
-    fig, ax = plt.subplots(figsize=(9, 2.6))
-    _stacked_barh(ax, row, b, height=0.6)
-    ax.set_yticks([])
-    _style_share_axis(ax)
-    fig.suptitle(f"Share of {category.lower()} held by each {b.noun}, {period}",
-                 x=0.02, ha="left", fontsize=12, fontweight="bold", color=TEXT)
-    _legend(fig, ax, b)
+    row = shares.loc[category, b.codes]
+    if not b.ordered:  # no natural order: largest first
+        row = row.sort_values(ascending=False)
+    fig, ax = plt.subplots(figsize=(8, 4.2))
+    x = np.arange(len(row))
+    ax.bar(x, row.to_numpy(), width=0.62, color=[b.colors[g] for g in row.index])
+    for xi, v in zip(x, row.to_numpy()):
+        ax.text(xi, v, f"{v:.1f}%", ha="center", va="bottom", fontsize=9.5, color=TEXT)
+    ax.set_xticks(x, [b.label(g) for g in row.index])
+    ax.set_ylim(0, max(row.max() * 1.15, 10))
+    ax.yaxis.set_major_formatter(lambda y, _: f"{y:.0f}%")
+    _clean_axes(ax, "y")
+    ax.tick_params(axis="x", length=0, colors=TEXT)
+    _header(fig, f"Share of U.S. {category.lower()} held by each {b.noun}, {period}",
+            f"Each bar is the group's share of the U.S. total; the bars add up to 100%.")
     fig.text(0.02, 0.02, SOURCE_NOTE, fontsize=7.5, color=TEXT_MUTED)
-    fig.subplots_adjust(left=0.025, right=0.965, top=0.62, bottom=0.25)
+    fig.subplots_adjust(left=0.09, right=0.97, top=1 - 1.05 / 4.2, bottom=0.16)
     path = Path(out_dir) / f"Share_of_{slugify(category)}_Distribution.png"
     fig.savefig(path, dpi=150)
     plt.close(fig)
@@ -141,46 +147,27 @@ def plot_category(shares: pd.DataFrame, category: str, period: str, out_dir: Pat
 
 
 def plot_overview(shares: pd.DataFrame, period: str, out_dir: Path) -> Path:
-    """All categories in one table-like heatmap: rows are categories, columns are groups.
-
-    Each cell is the group's share of the U.S. total for that row, printed and shaded
-    on one sequential blue scale, so no group has to be told apart by colour.
-    """
+    """All categories in one grouped bar chart, sorted by the share of the top group(s)."""
     b = breakdown_for(shares.columns)
-    shares = shares[b.codes]
-    rows, cols = shares.shape
-    fig, ax = plt.subplots(figsize=(1.45 * cols + 3.6, 0.42 * rows + 1.9))
-    vmax = max(50.0, float(np.ceil(shares.values.max() / 10) * 10))
-    ax.imshow(shares.values, cmap=SHARE_CMAP, vmin=0, vmax=vmax, aspect="auto")
-    # 2 px white gaps between cells.
-    ax.set_xticks(np.arange(cols + 1) - 0.5, minor=True)
-    ax.set_yticks(np.arange(rows + 1) - 0.5, minor=True)
-    ax.grid(which="minor", color=SURFACE, linewidth=2.5)
-    ax.tick_params(which="both", length=0)
-    for side in ax.spines.values():
-        side.set_visible(False)
-    for (yi, xi), v in np.ndenumerate(shares.values):
-        rgba = SHARE_CMAP(v / vmax)
-        cell = "#{:02x}{:02x}{:02x}".format(*(int(c * 255) for c in rgba[:3]))
-        ax.text(xi, yi, f"{v:.1f}%", ha="center", va="center", fontsize=9,
-                color=_label_color(cell))
-    totals = {"Net worth", "Assets", "Liabilities"}
-    ax.set_yticks(range(rows), [ASSET_SHORT_LABELS.get(c, c) for c in shares.index])
-    for label in ax.get_yticklabels():
-        if label.get_text() in totals:
-            label.set_fontweight("bold")
-    ax.set_xticks(range(cols), [b.label(g) for g in b.codes], fontsize=9.5)
-    ax.xaxis.tick_top()
-    ax.tick_params(axis="x", colors=TEXT, pad=6)
-    top = 1 - 1.15 / fig.get_figheight()
-    fig.suptitle(f"Who holds U.S. household assets and liabilities, by {b.noun}, {period}",
-                 x=0.02, ha="left", fontsize=13, fontweight="bold", color=TEXT)
-    fig.text(0.02, 1 - 0.62 / fig.get_figheight(),
-             f"Share of the U.S. total held by each {b.noun}; each row adds up to 100%.",
-             fontsize=9, color=TEXT_MUTED)
-    fig.text(0.02, 0.015, SOURCE_NOTE, fontsize=7.5, color=TEXT_MUTED)
-    fig.subplots_adjust(left=2.0 / fig.get_figwidth(), right=0.98, top=top,
-                        bottom=0.4 / fig.get_figheight())
+    totals = [c for c in ("Net worth", "Assets", "Liabilities") if c in shares.index]
+    items = shares.drop(index=totals)
+    lead = items[b.codes[: b.lead]].sum(axis=1)
+    data = pd.concat([shares.loc[totals], items.loc[lead.sort_values(ascending=False).index]])
+    data = data[b.codes]
+    n = len(b.codes)
+    height = len(data) * (0.14 * n + 0.2) + 1.9
+    fig, ax = plt.subplots(figsize=(10, height))
+    labels = [ASSET_SHORT_LABELS.get(c, c) for c in data.index]
+    _grouped_barh(ax, data, b, labels, bold_rows=TOTAL_ROWS,
+                  block_end=len(totals) if totals and len(items) else None)
+    _percent_axis(ax, min(100, float(np.ceil(data.values.max() / 10) * 10) + 5))
+    _header(fig, f"Who holds U.S. household assets and liabilities, by {b.noun}, {period}",
+            f"Share of the U.S. total held by each {b.noun}; each category adds up to 100%.\n"
+            f"Totals first, then each asset and liability, sorted by the share held by "
+            f"{b.lead_name}, highest first.")
+    _legend(fig, ax, b, 1 - 1.0 / height)
+    fig.text(0.02, 0.2 / height, SOURCE_NOTE, fontsize=7.5, color=TEXT_MUTED)
+    fig.subplots_adjust(left=0.2, right=0.97, top=1 - 1.7 / height, bottom=0.45 / height)
     path = Path(out_dir) / "Overview_All_Categories.png"
     fig.savefig(path, dpi=150)
     plt.close(fig)
@@ -188,7 +175,7 @@ def plot_overview(shares: pd.DataFrame, period: str, out_dir: Path) -> Path:
 
 
 def plot_timeseries(history: pd.DataFrame, category: str, out_dir: Path) -> Path:
-    """Stacked area of each group's share of ``category`` over time (DFA data only)."""
+    """One line per group: its share of ``category`` over time (DFA data only)."""
     if category not in history.columns:
         raise ValueError(f"Unknown category {category!r}; choose from {list(history.columns[2:])}")
     b = breakdown_for(history["Category"].unique())
@@ -197,35 +184,26 @@ def plot_timeseries(history: pd.DataFrame, category: str, out_dir: Path) -> Path
     wide = wide.sort_index()
 
     fig, ax = plt.subplots(figsize=(10, 5.2))
-    ax.stackplot(
-        wide.index, [wide[g] for g in b.codes],
-        colors=[b.colors[g] for g in b.codes],
-        labels=[b.label(g) for g in b.codes],
-        edgecolor=SURFACE, linewidth=1.5,
-    )
-    # Direct labels at the right edge, centred in each band, nudged apart if thin.
-    last = wide.iloc[-1]
-    base = 0.0
-    placed: list[float] = []
     for g in b.codes:
-        y = base + last[g] / 2
-        if placed and y < placed[-1] + 4:
-            y = placed[-1] + 4
+        ax.plot(wide.index, wide[g], color=b.colors[g], linewidth=2, label=b.label(g))
+    # End labels, nudged apart so they never overlap.
+    top = float(np.ceil((wide.values.max() + 2) / 5) * 5)
+    min_gap = top * 0.045
+    placed: list[float] = []
+    for g, value in wide.iloc[-1].sort_values().items():
+        y = max(value, placed[-1] + min_gap) if placed else value
         placed.append(y)
-        ax.text(wide.index[-1], y, f"  {b.label(g)} {last[g]:.1f}%",
+        ax.text(wide.index[-1], y, f"  {b.label(g)} {value:.1f}%",
                 va="center", ha="left", fontsize=8.5, color=TEXT)
-        base += last[g]
     ax.set_xlim(wide.index[0], wide.index[-1])
-    ax.set_ylim(0, 100)
+    ax.set_ylim(0, top)
     ax.yaxis.set_major_formatter(lambda y, _: f"{y:.0f}%")
-    ax.grid(axis="y", color=GRID, linewidth=0.8)
-    ax.set_axisbelow(True)
-    for side in ("top", "right"):
-        ax.spines[side].set_visible(False)
+    _clean_axes(ax, "y")
     first, last_q = history["Date"].min(), history["Date"].max()
     fig.suptitle(f"Share of U.S. {category.lower()} by {b.noun}, {first.replace(':', ' ')}–{last_q.replace(':', ' ')}",
                  x=0.02, ha="left", fontsize=13, fontweight="bold", color=TEXT)
-    fig.text(0.02, 0.015, SOURCE_NOTE, fontsize=7.5, color=TEXT_MUTED)
+    fig.text(0.02, 0.015, SOURCE_NOTE + " At each date the groups add up to 100%.",
+             fontsize=7.5, color=TEXT_MUTED)
     fig.subplots_adjust(left=0.07, right=0.80, top=0.90, bottom=0.10)
     path = Path(out_dir) / f"Timeseries_{slugify(category)}.png"
     fig.savefig(path, dpi=150)
@@ -235,39 +213,28 @@ def plot_timeseries(history: pd.DataFrame, category: str, out_dir: Path) -> Path
 
 def plot_composition(composition: pd.DataFrame, debt_ratio: pd.Series, period: str,
                      out_dir: Path) -> Path:
-    """What each group's own assets are made of (each row sums to 100%)."""
+    """What each group's own assets are made of, as grouped bars per asset type.
+
+    Asset types are sorted by how much more of its assets the first group holds in
+    them than the last group, so the chart runs from "top-heavy" to "bottom-heavy".
+    """
     b = breakdown_for(composition.index)
-    fig, ax = plt.subplots(figsize=(10, 0.55 * len(composition) + 1.85))
-    y = list(range(len(composition)))
-    left = pd.Series(0.0, index=composition.index)
-    for item, color in zip(composition.columns, ASSET_COLORS):
-        values = composition[item]
-        ax.barh(y, values, left=left, height=0.68, color=color, edgecolor=SURFACE,
-                linewidth=2, label=ASSET_SHORT_LABELS.get(item, item))
-        for yi, (v, l) in enumerate(zip(values, left)):
-            if v >= MIN_LABEL_SHARE + 1:
-                ax.text(l + v / 2, yi, f"{v:.0f}", ha="center", va="center",
-                        fontsize=8.5, color=_label_color(color))
-        left = left + values
-    ax.set_yticks(y, [textwrap.fill(b.label(g), 16) for g in composition.index])
-    ax.invert_yaxis()
-    _style_share_axis(ax)
-    # Debt as a share of assets, printed as a text column to the right.
-    ax.text(1.015, 1.0, "Debt /\nassets", transform=ax.transAxes, ha="left", va="bottom",
-            fontsize=8.5, color=TEXT_MUTED)
-    for yi, g in enumerate(composition.index):
-        ax.text(101.5, yi, f"{debt_ratio[g]:.0f}%", ha="left", va="center",
-                fontsize=9, color=TEXT)
-    fig.suptitle(f"What each {b.noun} owns: composition of its assets, {period}",
-                 x=0.02, ha="left", fontsize=13, fontweight="bold", color=TEXT)
-    handles, labels = ax.get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper center", ncol=len(labels), frameon=False,
-               bbox_to_anchor=(0.5, 1 - 0.5 / fig.get_figheight()), handlelength=0.9,
-               handletextpad=0.4, columnspacing=1.0, labelcolor=TEXT, fontsize=8.5)
-    fig.text(0.02, 0.02, SOURCE_NOTE + " Each row: % of that group's total assets.",
-             fontsize=7.5, color=TEXT_MUTED)
-    h = fig.get_figheight()
-    fig.subplots_adjust(left=0.14, right=0.92, top=1 - 1.1 / h, bottom=0.55 / h)
+    data = composition.T[b.codes]
+    first, last = b.codes[0], b.codes[-1]
+    data = data.loc[(data[first] - data[last]).sort_values(ascending=False).index]
+    n = len(b.codes)
+    height = len(data) * (0.14 * n + 0.2) + 2.0
+    fig, ax = plt.subplots(figsize=(10, height))
+    _grouped_barh(ax, data, b, [ASSET_SHORT_LABELS.get(i, i) for i in data.index], decimals=0)
+    _percent_axis(ax, min(100, float(np.ceil(data.values.max() / 10) * 10) + 5))
+    _header(fig, f"What each {b.noun} owns: composition of its assets, {period}",
+            f"Share of each group's own total assets; in brackets, its debt as a share of its assets.\n"
+            f"Sorted by the gap between {b.label(first)} and {b.label(last)}, "
+            f"from the types {b.label(first)} favor most to those {b.label(last)} favor most.")
+    _legend(fig, ax, b, 1 - 1.0 / height,
+            [f"{b.label(g)} (debt {debt_ratio[g]:.0f}%)" for g in b.codes])
+    fig.text(0.02, 0.2 / height, SOURCE_NOTE, fontsize=7.5, color=TEXT_MUTED)
+    fig.subplots_adjust(left=0.2, right=0.97, top=1 - 1.7 / height, bottom=0.45 / height)
     path = Path(out_dir) / "Composition_Within_Groups.png"
     fig.savefig(path, dpi=150)
     plt.close(fig)

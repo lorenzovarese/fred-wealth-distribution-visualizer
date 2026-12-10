@@ -25,6 +25,9 @@ class Breakdown:
     groups: dict[str, str]
     growth_comparable: bool = True  # False when groups are cohorts that start near zero
     note: str = ""
+    ordered: bool = True          # groups have a natural order (keep it in bar charts)
+    lead: int = 1                 # overview rows are sorted by the share of the first `lead` groups
+    lead_label: str = ""          # how to name those groups; default: the first group's label
 
     @property
     def codes(self) -> list[str]:
@@ -36,6 +39,10 @@ class Breakdown:
 
     def label(self, code: str) -> str:
         return self.groups[code]
+
+    @property
+    def lead_name(self) -> str:
+        return self.lead_label or self.label(self.codes[0])
 
 
 NETWORTH = Breakdown(
@@ -49,6 +56,8 @@ NETWORTH = Breakdown(
         "Next40": "50th–90th",
         "Bottom50": "Bottom 50%",
     },
+    lead=2,
+    lead_label="the top 1%",
 )
 
 INCOME = Breakdown(
@@ -114,6 +123,7 @@ RACE = Breakdown(
         "Hispanic": "Hispanic",
         "Other": "Other",
     },
+    ordered=False,
 )
 
 BREAKDOWNS: dict[str, Breakdown] = {

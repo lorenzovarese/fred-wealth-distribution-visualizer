@@ -45,10 +45,10 @@ adjusted for inflation and indexed to 1989 Q3 = 100.
 
 **Every category for the latest quarter** (`Overview_All_Categories.png`)
 
-![Heatmap of the share of each asset and liability category held by each wealth group](docs/screenshots/Overview_All_Categories.png)
+![Grouped bars of the share of each asset and liability category held by each wealth group](docs/screenshots/Overview_All_Categories.png)
 
 **Composition within each group: what each group's own assets are made of**
-(`Composition_Within_Groups.png`, with debt as a % of assets on the right)
+(`Composition_Within_Groups.png`, with each group's debt as a % of its assets in the legend)
 
 ![Composition of assets within each wealth group](docs/screenshots/Composition_Within_Groups.png)
 
@@ -90,21 +90,26 @@ adjusted for inflation and indexed to 1989 Q3 = 100.
   quarter since 1989 Q3.
 * **`--data_file`**: parses tables copied by hand from the FRED web page, so the
   original copy-and-paste workflow still works.
-* Writes one 100% stacked bar per asset or liability category, plus an overview
-  heatmap with all categories in one table: one row per category, one column per
-  group, each cell printed and shaded on a single blue scale.
-* Draws a **composition-within-group** chart that splits each group's own assets into
-  real estate, stocks, pensions, private businesses and so on, and prints its debt as
-  a percentage of its assets (with `--fetch`; computed from the DFA dollar amounts).
-* Draws a **dot plot of the portfolio mix**, a non-stacked view of the same data in
-  which every group shares one baseline.
+* Uses no stacked charts: every bar and line starts from zero, so any two values can be
+  compared by length or height alone.
+* Writes one bar chart per asset or liability category (one bar per group), plus an
+  overview with every category as grouped bars. The overview shows the totals first,
+  then the items sorted by how much the top 1% hold (by net worth; the top group for
+  other breakdowns), so it runs from private businesses and stocks to consumer credit.
+* Draws a **composition-within-group** chart: grouped bars of each group's own assets by
+  type (real estate, stocks, pensions, private businesses and so on), sorted from the
+  types the top group favors most to those the bottom group favors most, with each
+  group's debt as a percentage of its assets (with `--fetch`; computed from the DFA
+  dollar amounts).
+* Draws a **dot plot of the portfolio mix**, a compact view of the same data in
+  which every group shares one axis.
 * Draws **small multiples of the portfolio mix over time**: one panel per asset type,
   one line per group, from 1989 to the latest quarter.
 * Draws **real wealth growth** charts (with `--fetch`). Net worth per household for each
   group is adjusted for inflation with CPI-U (series `CPIAUCSL`, downloaded from FRED
   with no key). One chart is a line chart indexed to the first quarter. The other is a
   scatter of average stock allocation against annual real growth.
-* Optional stacked-area charts showing how the shares change over time (with `--fetch`).
+* Optional line charts showing how each group's share changes over time (with `--fetch`).
 * **`--breakdown`** groups households by net worth (the default), income, age,
   generation, education or race/ethnicity, and every `--fetch` chart works with each one.
 * For net worth, uses only the five groups that don't overlap. The "Top 1%" aggregate is skipped
@@ -112,7 +117,8 @@ adjusted for inflation and indexed to 1989 Q3 = 100.
 * Uses a color-blind-safe palette (Okabe-Ito hues). Its order is checked so that every
   pair of groups stays distinct under simulated protanopia, deuteranopia and tritanopia,
   not only neighbouring ones, because groups also meet in dot plots, lines and scatters.
-  Values are printed on the segments, so color is never the only cue.
+  Values and group names are printed next to the bars and lines, so color is never the
+  only cue.
 * Renders every chart in **Inter**, the font of lorenzovarese.com. The font ships with
   the package (SIL Open Font License, `wealthviz/fonts/OFL.txt`), so charts look the
   same on any machine.
@@ -147,7 +153,7 @@ The categories available for `--timeseries` are: `Net worth`, `Assets`, `Real es
 
 Add `--refresh` to ignore the cached download and fetch a new release.
 
-With `--fetch`, the composition charts (stacked bar, dot plot and small multiples) and
+With `--fetch`, the composition charts (grouped bars, dot plot and small multiples) and
 the growth charts are always generated. Skip them with `--no-composition` or
 `--no-growth`. The growth charts also download CPI from FRED, cached in
 `~/.cache/wealthviz/cpi.csv`.
