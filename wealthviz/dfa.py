@@ -154,6 +154,21 @@ def average_share(levels: pd.DataFrame, item: str) -> pd.Series:
     return ratio.groupby(levels["Category"]).mean()[GROUPS]
 
 
+def composition_history(levels: pd.DataFrame) -> pd.DataFrame:
+    """Composition of each group's assets in every quarter.
+
+    Returns a DataFrame indexed by quarter start date whose columns are a
+    MultiIndex ``(item, group)`` for each item in :data:`ASSET_COMPONENTS`,
+    values in percent of that group's total assets.
+    """
+    ratio = levels[ASSET_COMPONENTS].div(levels["Assets"], axis=0) * 100
+    ratio[["Date", "Category"]] = levels[["Date", "Category"]]
+    wide = ratio.pivot(index="Date", columns="Category", values=ASSET_COMPONENTS)
+    wide = wide.reindex(columns=pd.MultiIndex.from_product([ASSET_COMPONENTS, GROUPS]))
+    wide.index = _quarter_index(wide.index)
+    return wide.sort_index()
+
+
 def composition_for_quarter(
     levels: pd.DataFrame, quarter: str | None = None
 ) -> tuple[pd.DataFrame, pd.Series, str]:

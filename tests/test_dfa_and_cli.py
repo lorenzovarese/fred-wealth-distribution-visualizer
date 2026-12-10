@@ -82,6 +82,7 @@ def test_cli_with_fetch(tmp_path, monkeypatch, dfa_csv, levels_df):
     out = tmp_path / "charts"
     assert cli.main(["--fetch", "--timeseries", "--no-growth", "--output_dir", str(out)]) == 0
     assert (out / "Composition_Within_Groups.png").exists()
+    assert (out / "Allocation_Over_Time_Small_Multiples.png").exists()
     assert (out / "Timeseries_Net_worth.png").exists()
     assert (out / "Share_of_Real_estate_Distribution.png").exists()
 
@@ -167,3 +168,12 @@ def test_cli_growth_charts(tmp_path, monkeypatch, dfa_csv, levels_df, detail_df,
     for name in ["Allocation_Dot_Plot.png", "Growth_Real_Net_Worth_per_Household.png",
                  "Growth_vs_stocks_mutual_funds_Share.png"]:
         assert (out / name).exists(), name
+
+
+def test_composition_history_matches_snapshot(levels_df):
+    history = dfa.composition_history(levels_df)
+    assert list(history.index) == [pd.Timestamp("2024-10-01"), pd.Timestamp("2025-01-01")]
+    assert list(history.columns.get_level_values(0).unique()) == dfa.ASSET_COMPONENTS
+    snapshot, _, _ = dfa.composition_for_quarter(levels_df, "2025:Q1")
+    for item in dfa.ASSET_COMPONENTS:
+        assert history[item].iloc[-1].tolist() == pytest.approx(snapshot[item].tolist())

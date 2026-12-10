@@ -9,6 +9,8 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")  # headless: we only write files
+import matplotlib.dates
+import matplotlib.ticker
 import matplotlib.pyplot as plt
 import pandas as pd
 
@@ -269,6 +271,51 @@ def plot_allocation_dots(composition: pd.DataFrame, period: str, out_dir: Path) 
     fig.subplots_adjust(left=0.17, right=0.97, top=1 - 1.45 / fig.get_figheight(),
                         bottom=0.95 / fig.get_figheight())
     path = Path(out_dir) / "Allocation_Dot_Plot.png"
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
+def plot_allocation_small_multiples(history: pd.DataFrame, out_dir: Path) -> Path:
+    """One panel per asset type; one line per group (share of the group's own assets)."""
+    items = list(dict.fromkeys(history.columns.get_level_values(0)))
+    ncols = 4
+    nrows = -(-(len(items) + 1) // ncols)  # one spare cell for the legend
+    fig, axes = plt.subplots(nrows, ncols, figsize=(12, 3.0 * nrows + 1.0), sharex=True)
+    axes = axes.ravel()
+    for ax, item in zip(axes, items):
+        panel = history[item]
+        for group in GROUPS:
+            ax.plot(panel.index, panel[group], color=GROUP_COLORS[group], linewidth=1.8,
+                    label=GROUP_LABELS[group])
+        ax.set_title(ASSET_SHORT_LABELS.get(item, item), loc="left", fontsize=10.5,
+                     fontweight="bold", color=TEXT)
+        ax.set_ylim(0, panel.values.max() * 1.12)
+        ax.yaxis.set_major_formatter(lambda y, _: f"{y:.0f}%")
+        ax.yaxis.set_major_locator(matplotlib.ticker.MaxNLocator(4))
+        ax.xaxis.set_major_locator(matplotlib.dates.YearLocator(10))
+        ax.xaxis.set_major_formatter(matplotlib.dates.DateFormatter("%Y"))
+        ax.tick_params(labelsize=8.5)
+        _clean_axes(ax, "y")
+        ax.set_xlim(panel.index[0], panel.index[-1])
+        ax.tick_params(axis="x", labelbottom=True)
+    legend_ax = axes[len(items)]
+    legend_ax.axis("off")
+    handles, labels = axes[0].get_legend_handles_labels()
+    legend_ax.legend(handles, labels, loc="center", frameon=False, labelcolor=TEXT,
+                     title="Net worth percentile group", title_fontsize=9.5, fontsize=10)
+    for ax in axes[len(items) + 1:]:
+        ax.axis("off")
+    first, last = history.index[0], history.index[-1]
+    fig.suptitle(f"Portfolio mix over time: share of each group's assets by type, "
+                 f"{_quarter_label(first)}–{_quarter_label(last)}",
+                 x=0.02, ha="left", fontsize=13, fontweight="bold", color=TEXT)
+    fig.text(0.02, 0.012, SOURCE_NOTE + " Each panel has its own y-axis scale, starting at 0."
+             " Group averages; households move between groups over time.",
+             fontsize=7.5, color=TEXT_MUTED)
+    fig.subplots_adjust(left=0.05, right=0.98, top=1 - 0.75 / fig.get_figheight(),
+                        bottom=0.55 / fig.get_figheight(), hspace=0.45, wspace=0.22)
+    path = Path(out_dir) / "Allocation_Over_Time_Small_Multiples.png"
     fig.savefig(path, dpi=150)
     plt.close(fig)
     return path

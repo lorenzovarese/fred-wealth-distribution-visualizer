@@ -59,7 +59,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.fetch:
             shares, period, history = dfa.load_dfa_shares(args.quarter, refresh=args.refresh)
             if args.composition:
-                composition = dfa.composition_for_quarter(dfa.load_dfa_levels(), args.quarter)
+                levels = dfa.load_dfa_levels()
+                composition = dfa.composition_for_quarter(levels, args.quarter)
+                composition_history = dfa.composition_history(levels)
             if args.growth:
                 growth = _growth_data()
         else:
@@ -74,6 +76,7 @@ def main(argv: list[str] | None = None) -> int:
     if composition is not None:
         written.append(plotting.plot_composition(*composition, args.output_dir))
         written.append(plotting.plot_allocation_dots(composition[0], composition[2], args.output_dir))
+        written.append(plotting.plot_allocation_small_multiples(composition_history, args.output_dir))
     if growth is not None:
         real, share, rate, period_label = growth
         written.append(plotting.plot_growth_index(real, args.output_dir))

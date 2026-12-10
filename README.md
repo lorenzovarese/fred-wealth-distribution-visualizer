@@ -19,6 +19,12 @@ type, with one dot per group on a shared axis, so the gaps between groups are ea
 
 ![Dot plot of each wealth group's portfolio mix](docs/screenshots/Allocation_Dot_Plot.png)
 
+**Portfolio mix over time** (`Allocation_Over_Time_Small_Multiples.png`). Each panel
+is one asset type, with one line per group. Each panel has its own y-axis scale,
+starting at 0.
+
+![Small multiples of each group's portfolio mix over time](docs/screenshots/Allocation_Over_Time_Small_Multiples.png)
+
 **Real net worth per household since 1989** (`Growth_Real_Net_Worth_per_Household.png`),
 adjusted for inflation and indexed to 1989 Q3 = 100.
 
@@ -73,6 +79,8 @@ adjusted for inflation and indexed to 1989 Q3 = 100.
   a percentage of its assets (with `--fetch`; computed from the DFA dollar amounts).
 * Draws a **dot plot of the portfolio mix**, a non-stacked view of the same data in
   which every group shares one baseline.
+* Draws **small multiples of the portfolio mix over time**: one panel per asset type,
+  one line per group, from 1989 to the latest quarter.
 * Draws **real wealth growth** charts (with `--fetch`). Net worth per household for each
   group is adjusted for inflation with CPI-U (series `CPIAUCSL`, downloaded from FRED
   with no key). One chart is a line chart indexed to the first quarter. The other is a
@@ -112,7 +120,7 @@ The categories available for `--timeseries` are: `Net worth`, `Assets`, `Real es
 
 Add `--refresh` to ignore the cached download and fetch a new release. With
 `--fetch`, the composition charts (stacked and dot plot) and the growth charts are
-always generated. Skip them with `--no-composition` or `--no-growth`. The growth charts
+always generated. Skip them with `--no-composition` or `--no-growth`. `--no-composition` also skips the small multiples. The growth charts
 also download CPI from FRED, cached in `~/.cache/wealthviz/cpi.csv`.
 
 ### Option B: text copied from FRED
@@ -151,7 +159,8 @@ All PNGs go to `--output_dir` (default `./charts/`):
 
 * `Overview_All_Categories.png`
 * `Share_of_<Category>_Distribution.png`, one per category
-* `Composition_Within_Groups.png` and `Allocation_Dot_Plot.png`, only with `--fetch`
+* `Composition_Within_Groups.png`, `Allocation_Dot_Plot.png` and
+  `Allocation_Over_Time_Small_Multiples.png`, only with `--fetch`
 * `Growth_Real_Net_Worth_per_Household.png` and `Growth_vs_stocks_mutual_funds_Share.png`, only with `--fetch`
 * `Timeseries_<Category>.png`, only with `--timeseries`
 
@@ -172,8 +181,6 @@ Run the tests with `pytest`.
 
 ## Ideas for later
 
-* Composition within each group over time, for example how the top 0.1%'s stock
-  share has changed since 1989.
 * The other DFA breakdowns in the same zip: income, age, generation, education and race.
 * Interactive charts (Plotly) or a small web front end.
 
