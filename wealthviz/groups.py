@@ -4,8 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-# Validated categorical palette, in fixed slot order (adjacent-pair CVD-safe).
-PALETTE = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+# Colour-blind-safe categorical palette (Okabe-Ito hues, black softened to #333333),
+# in fixed slot order. Groups meet as any pair (dots, lines, scatter), so the order is
+# chosen so that the first 4, 5 and 6 slots keep EVERY pair apart under simulated
+# protan-, deutan- and tritanopia (worst pair, OKLab x100: 13.1 for up to five groups,
+# 8.6 for six). Near-black sits in slot 5 so it never fills a large stacked area.
+PALETTE = ["#0072B2", "#E69F00", "#56B4E9", "#D55E00", "#333333", "#009E73"]
 
 
 @dataclass(frozen=True)

@@ -45,7 +45,7 @@ adjusted for inflation and indexed to 1989 Q3 = 100.
 
 **Every category for the latest quarter** (`Overview_All_Categories.png`)
 
-![Share of each asset and liability category held by each wealth group](docs/screenshots/Overview_All_Categories.png)
+![Heatmap of the share of each asset and liability category held by each wealth group](docs/screenshots/Overview_All_Categories.png)
 
 **Composition within each group: what each group's own assets are made of**
 (`Composition_Within_Groups.png`, with debt as a % of assets on the right)
@@ -91,7 +91,8 @@ adjusted for inflation and indexed to 1989 Q3 = 100.
 * **`--data_file`**: parses tables copied by hand from the FRED web page, so the
   original copy-and-paste workflow still works.
 * Writes one 100% stacked bar per asset or liability category, plus an overview
-  with all categories in one chart.
+  heatmap with all categories in one table: one row per category, one column per
+  group, each cell printed and shaded on a single blue scale.
 * Draws a **composition-within-group** chart that splits each group's own assets into
   real estate, stocks, pensions, private businesses and so on, and prints its debt as
   a percentage of its assets (with `--fetch`; computed from the DFA dollar amounts).
@@ -108,7 +109,13 @@ adjusted for inflation and indexed to 1989 Q3 = 100.
   generation, education or race/ethnicity, and every `--fetch` chart works with each one.
 * For net worth, uses only the five groups that don't overlap. The "Top 1%" aggregate is skipped
   because it equals Top 0.1% + 99th–99.9th.
-* Uses a colorblind-safe palette and prints values directly on the segments.
+* Uses a color-blind-safe palette (Okabe-Ito hues). Its order is checked so that every
+  pair of groups stays distinct under simulated protanopia, deuteranopia and tritanopia,
+  not only neighbouring ones, because groups also meet in dot plots, lines and scatters.
+  Values are printed on the segments, so color is never the only cue.
+* Renders every chart in **Inter**, the font of lorenzovarese.com. The font ships with
+  the package (SIL Open Font License, `wealthviz/fonts/OFL.txt`), so charts look the
+  same on any machine.
 
 ## Installation
 

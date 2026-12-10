@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "wealthviz"
 version = "0.1.0"
-description = "Stacked bar charts of U.S. household wealth by wealth percentile (FRED / Federal Reserve DFA)."
+description = "Charts of U.S. household wealth by wealth percentile and other groups (FRED / Federal Reserve DFA)."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
@@ -20,6 +20,9 @@ wealthviz = "wealthviz.cli:main"
 
 [tool.setuptools]
 packages = ["wealthviz"]
+
+[tool.setuptools.package-data]
+wealthviz = ["fonts/*.ttf", "fonts/OFL.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

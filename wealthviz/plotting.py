@@ -12,6 +12,8 @@ matplotlib.use("Agg")  # headless: we only write files
 import matplotlib.dates
 import matplotlib.ticker
 import matplotlib.pyplot as plt
+from matplotlib import font_manager
+from matplotlib.colors import LinearSegmentedColormap
 import numpy as np
 import pandas as pd
 
@@ -24,8 +26,12 @@ SURFACE = "#ffffff"
 SOURCE_NOTE = "Source: Federal Reserve, Distributional Financial Accounts (via FRED)."
 MIN_LABEL_SHARE = 3.0
 
-# Fixed categorical order for asset types (validated palette, slots 1-7).
-ASSET_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2"]
+# Asset types only meet as neighbours in stacked bars, so this Okabe-Ito order keeps
+# every adjacent pair distinct under protan-, deutan- and tritanopia (yellow is
+# safe here because it is a filled segment, never a thin mark on white).
+ASSET_COLORS = ["#0072B2", "#E69F00", "#333333", "#009E73", "#F0E442", "#D55E00", "#56B4E9"]
+# Sequential single-hue ramp (light to dark blue) for magnitudes, e.g. the overview heatmap.
+SHARE_CMAP = LinearSegmentedColormap.from_list("share", ["#f1f7fc", "#9ccae8", "#0072B2", "#003a5c"])
 ASSET_SHORT_LABELS = {
     "Real estate": "Real estate",
     "Consumer durables": "Consumer durables",
@@ -36,8 +42,15 @@ ASSET_SHORT_LABELS = {
     "Other assets": "Other assets",
 }  # don't print values inside segments narrower than this (in %)
 
+# Inter, the font of lorenzovarese.com, ships with the package (SIL OFL 1.1, fonts/OFL.txt)
+# so every chart renders the same on any machine.
+_FONT_DIR = Path(__file__).parent / "fonts"
+for _font in sorted(_FONT_DIR.glob("*.ttf")):
+    font_manager.fontManager.addfont(str(_font))
+
 plt.rcParams.update(
     {
+        "font.family": "Inter",
         "font.size": 10,
         "axes.edgecolor": GRID,
         "axes.labelcolor": TEXT_MUTED,
@@ -128,18 +141,46 @@ def plot_category(shares: pd.DataFrame, category: str, period: str, out_dir: Pat
 
 
 def plot_overview(shares: pd.DataFrame, period: str, out_dir: Path) -> Path:
-    """All categories in one chart: each row is a 100% stacked bar."""
+    """All categories in one table-like heatmap: rows are categories, columns are groups.
+
+    Each cell is the group's share of the U.S. total for that row, printed and shaded
+    on one sequential blue scale, so no group has to be told apart by colour.
+    """
     b = breakdown_for(shares.columns)
-    fig, ax = plt.subplots(figsize=(10, 0.46 * len(shares) + 2.0))
-    _stacked_barh(ax, shares, b)
-    _style_share_axis(ax)
-    top = 1 - 1.25 / fig.get_figheight()
+    shares = shares[b.codes]
+    rows, cols = shares.shape
+    fig, ax = plt.subplots(figsize=(1.45 * cols + 3.6, 0.42 * rows + 1.9))
+    vmax = max(50.0, float(np.ceil(shares.values.max() / 10) * 10))
+    ax.imshow(shares.values, cmap=SHARE_CMAP, vmin=0, vmax=vmax, aspect="auto")
+    # 2 px white gaps between cells.
+    ax.set_xticks(np.arange(cols + 1) - 0.5, minor=True)
+    ax.set_yticks(np.arange(rows + 1) - 0.5, minor=True)
+    ax.grid(which="minor", color=SURFACE, linewidth=2.5)
+    ax.tick_params(which="both", length=0)
+    for side in ax.spines.values():
+        side.set_visible(False)
+    for (yi, xi), v in np.ndenumerate(shares.values):
+        rgba = SHARE_CMAP(v / vmax)
+        cell = "#{:02x}{:02x}{:02x}".format(*(int(c * 255) for c in rgba[:3]))
+        ax.text(xi, yi, f"{v:.1f}%", ha="center", va="center", fontsize=9,
+                color=_label_color(cell))
+    totals = {"Net worth", "Assets", "Liabilities"}
+    ax.set_yticks(range(rows), [ASSET_SHORT_LABELS.get(c, c) for c in shares.index])
+    for label in ax.get_yticklabels():
+        if label.get_text() in totals:
+            label.set_fontweight("bold")
+    ax.set_xticks(range(cols), [b.label(g) for g in b.codes], fontsize=9.5)
+    ax.xaxis.tick_top()
+    ax.tick_params(axis="x", colors=TEXT, pad=6)
+    top = 1 - 1.15 / fig.get_figheight()
     fig.suptitle(f"Who holds U.S. household assets and liabilities, by {b.noun}, {period}",
                  x=0.02, ha="left", fontsize=13, fontweight="bold", color=TEXT)
-    _legend(fig, ax, b)
-    fig.text(0.02, 0.015, SOURCE_NOTE + " Values in % of the U.S. total for each row.",
-             fontsize=7.5, color=TEXT_MUTED)
-    fig.subplots_adjust(left=0.24, right=0.97, top=top, bottom=0.55 / fig.get_figheight())
+    fig.text(0.02, 1 - 0.62 / fig.get_figheight(),
+             f"Share of the U.S. total held by each {b.noun}; each row adds up to 100%.",
+             fontsize=9, color=TEXT_MUTED)
+    fig.text(0.02, 0.015, SOURCE_NOTE, fontsize=7.5, color=TEXT_MUTED)
+    fig.subplots_adjust(left=2.0 / fig.get_figwidth(), right=0.98, top=top,
+                        bottom=0.4 / fig.get_figheight())
     path = Path(out_dir) / "Overview_All_Categories.png"
     fig.savefig(path, dpi=150)
     plt.close(fig)
