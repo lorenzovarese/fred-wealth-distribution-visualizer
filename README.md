@@ -259,24 +259,21 @@ preview it locally:
 python -m http.server -d site 8000   # then open http://localhost:8000
 ```
 
-A push to the `static-website` branch that changes `site/` or the workflow runs
-`.github/workflows/deploy-site.yml`.
-That workflow checks that every file the page references exists, then uploads
-`site/` over FTPS with `lftp mirror` to `/htdocs/wealth-distribution/` on Tophost.
-The mirror deletes only files inside that folder that are gone from `site/`. It needs an
-`FTP_PASSWORD` secret in this repository. Until that secret exists the workflow
-skips the upload, and run by hand on any other branch it is a dry run.
-
-Tophost's automatic IP blocking sometimes rejects GitHub's runners (their addresses change
-on every run). The same upload can be run from your own machine, which needs `lftp`:
+The page is published **from a local machine**, not from GitHub: Tophost's automatic IP
+blocking rejects GitHub's runners (their addresses change on every run). GitHub Actions
+only checks the code (`.github/workflows/tests.yml`: the pytest suite, and that every
+file `site/index.html` references exists). To publish it to
+`/htdocs/wealth-distribution/`, run this from a network where Tophost's FTP answers
+(needs `lftp`):
 
 ```bash
 bash scripts/deploy-local.sh --dry-run   # list uploads and deletions
 bash scripts/deploy-local.sh             # check site/ and upload it
 ```
 
-The password comes from `FTP_PASSWORD`, a git-ignored `.env.local`, or a hidden prompt.
-Like the workflow, it uploads for real only from `main` / `static-website`.
+The mirror deletes only files inside that folder that are gone from `site/`. The password
+comes from `FTP_PASSWORD`, a git-ignored `.env.local`, or a hidden prompt, and the script
+uploads for real only from `main` / `static-website`.
 
 To refresh the charts, regenerate them (see [Screenshots](#screenshots)) and copy
 the PNGs used by `site/index.html` into `site/img/`.

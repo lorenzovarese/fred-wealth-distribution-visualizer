@@ -18,3 +18,20 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev]"
       - run: pytest -q
+
+  # The results page in site/ is plain HTML: make sure every file it references exists.
+  # (Nothing deploys from here: Tophost's automatic IP blocking rejects GitHub's
+  # runners, so the page is published with scripts/deploy-local.sh.)
+  site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check site files
+        run: |
+          set -euo pipefail
+          test -f site/index.html
+          missing=0
+          for ref in $(grep -oE '(src|href)="[^"#:]+"' site/index.html | sed -E 's/^(src|href)="//; s/"$//'); do
+            if [ ! -e "site/$ref" ]; then echo "::error::site/index.html references missing file: $ref"; missing=1; fi
+          done
+          exit $missing

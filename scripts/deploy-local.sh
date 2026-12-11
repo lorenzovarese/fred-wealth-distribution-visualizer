@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Local deploy to Tophost: the same upload as .github/workflows/deploy-site.yml, run from
-# this machine. Use it when Tophost's automatic IP blocking rejects GitHub's runners.
+# Deploy the results page to Tophost, from a local machine. This is the only way it is
+# deployed: Tophost's automatic IP blocking rejects GitHub's runners, so GitHub Actions
+# only runs checks (.github/workflows/tests.yml).
 #
 #   bash scripts/deploy-local.sh              check site/, upload it to /htdocs/wealth-distribution/
 #   bash scripts/deploy-local.sh --dry-run    list uploads and deletions, change nothing
 #
-# Needs lftp (sudo apt install lftp). Like the workflow, it uploads for real only from
+# Needs lftp (sudo apt install lftp). It uploads for real only from
 # main or static-website (the same commit), and --delete removes only files inside
 # /htdocs/wealth-distribution/ that are gone from site/. The target is always that
 # subfolder, never /htdocs/ itself: the main site and Obelus live there.
