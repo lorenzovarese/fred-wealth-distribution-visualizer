@@ -3,7 +3,8 @@ name: Deploy static website to Tophost
 # Publishes site/ (plain HTML/CSS/PNG, no build step) to
 # https://lorenzovarese.com/wealth-distribution/
 #
-# Runs on every push to the static-website branch. Run by hand on any other
+# Runs on pushes to the static-website branch that change site/ or this
+# workflow (a README-only commit doesn't redeploy). Run by hand on any other
 # branch, it is a dry run: it lists the uploads and deletions it would make
 # without changing the server.
 #
@@ -14,6 +15,9 @@ name: Deploy static website to Tophost
 on:
   push:
     branches: [static-website]
+    paths:
+      - "site/**"
+      - ".github/workflows/deploy-site.yml"
   workflow_dispatch:
 
 concurrency:
@@ -31,7 +35,7 @@ env:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v6
 
@@ -58,25 +62,6 @@ jobs:
             echo "::notice::FTP_PASSWORD is not set in this repository; skipping the upload."
           fi
 
-      # Diagnostics only (never fails the job, never logs in): can the runner
-      # open TCP port 21 over IPv4, and does the server send its "220" greeting?
-      # "no TCP connection" means the server or a firewall is not answering
-      # this runner's IP at all; "connected, no greeting" means it accepts the
-      # connection but stalls, which basic-ftp reports as Timeout (control socket).
-      - name: Probe FTP server
-        if: steps.secret.outputs.configured == 'true'
-        continue-on-error: true
-        run: |
-          host=ftp.lorenzovarese.com
-          ip=$(getent ahostsv4 "$host" | awk 'NR==1 {print $1}')
-          echo "runner IPv4: $(curl -s --max-time 10 https://api.ipify.org || echo unknown)"
-          echo "$host -> $ip"
-          if timeout 25 bash -c "exec 3<>/dev/tcp/$ip/21 && echo 'TCP 21: connected' && timeout 15 head -n 1 <&3"; then
-            :
-          else
-            echo "TCP 21: no TCP connection or no greeting within the time limit"
-          fi
-
       # Upload with lftp instead of SamKirkland/FTP-Deploy-Action. On a first
       # publish that action tries to download a sync-state file that doesn't exist
       # yet; Tophost answers 550 and resets the data connection, and the action
@@ -85,8 +70,12 @@ jobs:
       # server, and `--delete` removes only files inside SERVER_DIR that are
       # gone from site/. It never touches anything outside that folder.
       #
-      # Tophost's FTP sometimes doesn't answer, e.g. after several deploys in a
-      # short time, so a failed attempt is retried once after 2 minutes.
+      # Tophost's FTP sometimes stops answering, e.g. after several deploys in a
+      # short time; its QoS slows down and then drops new connections from an IP
+      # that opens too many. So keep it light: one FTP session at a time (mirror
+      # uploads one file at a time by default), no quick reconnects inside lftp
+      # (net:max-retries 1 means a single try), and one retry of the whole upload
+      # after 2 minutes. A run that can't connect gives up in about 3 minutes.
       - name: Install lftp
         if: steps.secret.outputs.configured == 'true'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
@@ -107,8 +96,7 @@ jobs:
           # Tophost's certificate doesn't match the domain
           set ssl:verify-certificate false
           set net:timeout 30
-          set net:max-retries 3
-          set net:reconnect-interval-base 10
+          set net:max-retries 1
           mkdir -p -f $SERVER_DIR
           mirror --reverse --delete --verbose $DRY_RUN site/ $SERVER_DIR
           bye

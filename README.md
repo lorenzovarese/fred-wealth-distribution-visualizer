@@ -259,7 +259,8 @@ preview it locally:
 python -m http.server -d site 8000   # then open http://localhost:8000
 ```
 
-Every push to the `static-website` branch runs `.github/workflows/deploy-site.yml`.
+A push to the `static-website` branch that changes `site/` or the workflow runs
+`.github/workflows/deploy-site.yml`.
 That workflow checks that every file the page references exists, then uploads
 `site/` over FTPS with `lftp mirror` to `/htdocs/wealth-distribution/` on Tophost.
 The mirror deletes only files inside that folder that are gone from `site/`. It needs an
