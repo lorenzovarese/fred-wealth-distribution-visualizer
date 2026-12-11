@@ -267,6 +267,17 @@ The mirror deletes only files inside that folder that are gone from `site/`. It 
 `FTP_PASSWORD` secret in this repository. Until that secret exists the workflow
 skips the upload, and run by hand on any other branch it is a dry run.
 
+Tophost's automatic IP blocking sometimes rejects GitHub's runners (their addresses change
+on every run). The same upload can be run from your own machine, which needs `lftp`:
+
+```bash
+bash scripts/deploy-local.sh --dry-run   # list uploads and deletions
+bash scripts/deploy-local.sh             # check site/ and upload it
+```
+
+The password comes from `FTP_PASSWORD`, a git-ignored `.env.local`, or a hidden prompt.
+Like the workflow, it uploads for real only from `main` / `static-website`.
+
 To refresh the charts, regenerate them (see [Screenshots](#screenshots)) and copy
 the PNGs used by `site/index.html` into `site/img/`.
 
