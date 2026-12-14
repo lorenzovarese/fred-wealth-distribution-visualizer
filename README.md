@@ -1,3 +1,5 @@
+> **Archived.** This project now lives in [`apps/wealth-distribution/`](https://github.com/lorenzovarese/lorenzovaresecom/tree/main/apps/wealth-distribution) of [lorenzovarese/lorenzovaresecom](https://github.com/lorenzovarese/lorenzovaresecom), the repository for all of lorenzovarese.com. This repository is read-only and kept for its history.
+
 # FRED Household Wealth Distribution Visualizer
 
 [![tests](https://github.com/lorenzovarese/fred-wealth-distribution-visualizer/actions/workflows/tests.yml/badge.svg)](https://github.com/lorenzovarese/fred-wealth-distribution-visualizer/actions/workflows/tests.yml)
